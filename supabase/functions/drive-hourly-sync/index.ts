@@ -170,7 +170,7 @@ async function runOnce(db,slot=0,forceCheck=false,preferredSourceId=null) {
      catch(e){throw new Error("xlsx_validation_"+String(e?.message||"unknown").slice(0,100));}
    }
    const known=await readPaged((low,high)=>db.from("tracking_orders")
-      .select("id,source_row,order_reference,order_date,drive_finalized")
+      .select("id,source_row,order_reference,order_date,drive_finalized,supplier,responsible,delivery_location")
       .eq("source_id",source.file_id).order("id").range(low,high));
    if(known.length===0)throw new Error("missing_baseline");
    const existingLines=[];
@@ -180,7 +180,7 @@ async function runOnce(db,slot=0,forceCheck=false,preferredSourceId=null) {
        .select("order_id,source_row,reference,description,requested_qty,observations,albaran,drive_line_finalized")
        .in("order_id",ids).order("id").range(low,high)));
    }
-   const diff=compareSource(snapshot.orders,known,existingLines);
+   const diff=compareSource(snapshot.orders,known,existingLines,{priority_from:source.priority_from});
    // Los cambios estructurales NO deben bloquear las recepciones verificadas.
    // La RPC comprueba de nuevo en base de datos identidad de pedido y línea
    // (fila, referencia, descripción y cantidad), y sólo acepta verde + SI.
@@ -196,7 +196,7 @@ async function runOnce(db,slot=0,forceCheck=false,preferredSourceId=null) {
      const message="Revisión estructural pendiente: "+applied+
        " recepciones seguras aplicadas; verificar las demás diferencias.";
      await complete("partial",message,
-       {...snapshot.summary,partial_reason:reason,partial_applied:applied},
+       {...snapshot.summary,partial_reason:reason,partial_applied:applied,review_details:diff.review_details,review_total:diff.review_total,date_details:diff.date_details},
        {...diff.counts,safe_receipts_applied:applied,
          unsafe_matches:Number(result.unmatched_or_conflicting)||0});
      return {state:"needs_review",source:source.source_title,
@@ -224,7 +224,7 @@ async function runOnce(db,slot=0,forceCheck=false,preferredSourceId=null) {
    }
    const updated=saved.data||{};
    await complete("success","Fuente comprobada y actualización atómica confirmada.",
-     snapshot.summary,updated);
+     {...snapshot.summary,date_details:diff.date_details},updated);
    return {state:"success",source:source.source_title,changes:updated};
  }catch(e) {
    const message=String(e?.message||"synchronization_failed").slice(0,190);

@@ -119,6 +119,7 @@ begin
       end if;
       select count(*) into order_line_count from public.tracking_lines where order_id=old_order.id;
       if v_date_changed and (order_line_count <> jsonb_array_length(o->'lines') or
+          (select count(distinct (x.value->>'source_row')::int) from pg_catalog.jsonb_array_elements(o->'lines') x(value)) <> order_line_count or
           (f.priority_from is not null and v_date < f.priority_from)) then
         raise exception 'existing_order_structure_changed';
       end if;

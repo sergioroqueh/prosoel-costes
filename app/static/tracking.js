@@ -235,6 +235,11 @@ export function initTracking({client,escapeHtml,canManageSources=()=>false}) {
       ' libro(s) con sincronización incompleta.</strong> Sus pendientes pueden no reflejar todos los cambios de Drive. '+
       escapeHtml(names.join(" · ")+suffix)+'. Consulta Fuentes Drive para revisar las incidencias.</div>';
   }
+  function formatDriveIssue(d) {
+    return [d.order_reference?"Pedido "+d.order_reference:"Pedido sin referencia",
+      d.cell?"Celda "+d.cell:d.row?"Fila "+d.row:"",
+      d.field||"", "Antes: "+(d.previous||"—"),"Drive: "+(d.current||"—"),d.reason||""].filter(Boolean).join(" · ");
+  }
   function renderSources() {
     const counts={
       approved:catalog.filter(x=>x.status==="approved").length,
@@ -292,9 +297,21 @@ export function initTracking({client,escapeHtml,canManageSources=()=>false}) {
         x.drive_modified_at?new Date(x.drive_modified_at).toLocaleDateString("es-ES"):"Sin fecha";
       const detail=x.status==="approved"?"Última copia: ":"Archivo modificado: ";
       const issue=x.validation_error?' · '+x.validation_error:'';
+      const run=syncHistory.find(r=>r.source_id===x.file_id && ["partial","error","success","skipped"].includes(r.state));
+      const blocked=run?.state==="partial"||run?.state==="error";
+      const details=blocked&&Array.isArray(run?.change_summary?.review_details)?run.change_summary.review_details:[];
+      const dates=Array.isArray(run?.change_summary?.date_details)?run.change_summary.date_details:[];
+      const detailLines=[...details.map(formatDriveIssue),...dates.map(d=>formatDriveIssue(d))];
+      const more=Math.max(0,Number(run?.change_summary?.review_total||0)-details.length);
+      const syncDetail=(blocked||detailLines.length)?'<details class="tracking-source-issues" '+(blocked?'open':'')+'><summary>'+
+        escapeHtml(blocked?"Incidencia de sincronización":"Cambios de fecha comprobados")+'</summary>'+
+        (blocked?'<small>'+escapeHtml(run.message||"Revisión necesaria")+'</small>':'')+
+        detailLines.map(line=>'<small>'+escapeHtml(line)+'</small>').join('')+
+        (more?'<small>'+more+' diferencias adicionales; utiliza la comparación de esta obra.</small>':'')+
+        (blocked&&!details.length?'<small>Sin detalle disponible en esta ejecución; selecciona la obra y pulsa Comparar con Drive (prueba).</small>':'')+'</details>':'';
       return '<article class="tracking-source-item"><div><strong>'+escapeHtml(folderName(x.file_id))+
-        '</strong><small>'+escapeHtml(x.source_title)+' · '+escapeHtml(detail)+escapeHtml(date)+escapeHtml(issue)+'</small></div>'+
-        '<span class="tracking-source-state tracking-source-state-'+escapeHtml(x.status)+'">'+escapeHtml(label)+'</span></article>';
+        '</strong><small>'+escapeHtml(x.source_title)+' · '+escapeHtml(detail)+escapeHtml(date)+escapeHtml(issue)+'</small>'+syncDetail+'</div>'+
+        '<span class="tracking-source-state tracking-source-state-'+escapeHtml(x.status)+'">'+escapeHtml(blocked?"Revisar sincronización":label)+'</span></article>';
     }).join("");
     const pendingWork=newWorkRequests.filter(x=>x.status==="pending").length;
     const registerWork=canManageSources()?'<details class="tracking-register-work">'+
@@ -495,6 +512,8 @@ export function initTracking({client,escapeHtml,canManageSources=()=>false}) {
           (data.baseline_matched?" · Coincide el número de pedidos y materiales.":" · Hay diferencias de cantidad de filas.")+
           (data.diff.requires_review?" · Revisión estructural necesaria.":"")+
           " No se ha aplicado ningún cambio.";
+        const details=[...(data.diff.review_details||[]),...(data.diff.date_details||[])];
+        if(details.length)result.textContent+=" · "+details.map(formatDriveIssue).join(" | ");
       } else {
         result.textContent=String(data?.message||"La comparación requiere revisión.");
       }

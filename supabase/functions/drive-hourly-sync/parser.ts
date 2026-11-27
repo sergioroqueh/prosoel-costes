@@ -161,64 +161,91 @@ export function readPedidosXlsx(buffer){
   }};
 }
 
-export function compareSource(orders,existingOrders,existingLines){
-  // First pass must be zero-change for the already imported pilot.
-  // When rows move, report a structural change rather than silently overwriting a manual closure.
+export function compareSource(orders,existingOrders,existingLines,options={}){
   const indexed=new Map(existingOrders.map(o=>[o.order_reference,o]));
   const linesByOrder=new Map();
   const lastExistingOrderRow=Math.max(0,...existingOrders.map(o=>Number(o.source_row)||0));
   const lastExistingLineRow=Math.max(0,...existingLines.map(l=>Number(l.source_row)||0));
-  for(const line of existingLines) {
+  const lastRow=Math.max(lastExistingOrderRow,lastExistingLineRow);
+  for(const line of existingLines){
     if(!linesByOrder.has(line.order_id))linesByOrder.set(line.order_id,[]);
     linesByOrder.get(line.order_id).push(line);
   }
-  const counters={new_orders:0,removed_orders:0,new_lines:0,
-    missing_lines:0,row_moved:0,changed_status:0,changed_quantity:0,
-    changed_reference:0,changed_observations:0,changed_albarans:0};
-  const examples=[];
+  const counters={new_orders:0,removed_orders:0,new_lines:0,missing_lines:0,row_moved:0,changed_status:0,changed_quantity:0,changed_reference:0,changed_observations:0,changed_albarans:0,changed_order_dates:0};
+  const examples=[],review_details=[],date_details=[],albaranDetails=[];
+  let review_total=0;
+  const clip=x=>x==null?"":String(x).slice(0,200);
+  const detail=(order,row,col,field,previous,current,reason)=>({order_reference:clip(order),row:Number(row)||null,cell:col&&Number(row)>0?col+row:null,field,previous:clip(previous),current:clip(current),reason});
+  const issue=(...args)=>{review_total++;if(review_details.length<40)review_details.push(detail(...args));};
+  const dateDetail=(...args)=>{if(date_details.length<40)date_details.push(detail(...args));};
+  const desc=x=>String(x||"").replace(/^ +| +$/g,"").replace(/\s+/g," ");
+  const sig=l=>String(l.reference||"").toUpperCase()+"|"+String(l.description||"").trim().replace(/\s+/g," ").toUpperCase();
   const seen=new Set();
   for(const order of orders){
-    if(seen.has(order.order_reference))fail("duplicate_order_reference");
-    seen.add(order.order_reference);
-    const known=indexed.get(order.order_reference);
-    if(!known){counters.new_orders++;if(examples.length<8)examples.push(order.order_reference+" nuevo");continue;}
-    if(Number(known.source_row)!==order.source_row)counters.row_moved++;
-    const oldLines=(linesByOrder.get(known.id)||[]).sort((a,b)=>a.source_row-b.source_row);
-    const nowLines=order.lines;
+    const ref=order.order_reference,row=Number(order.source_row);
+    if(seen.has(ref))throw new Error("xlsx_duplicate_order_reference");
+    seen.add(ref);
+    const known=indexed.get(ref);
+    if(!known){
+      counters.new_orders++;
+      if(examples.length<8)examples.push(ref+" nuevo");
+      if(row<=lastRow)issue(ref,row,"A","Pedido nuevo","",ref,"Pedido nuevo insertado antes del final del libro");
+      continue;
+    }
+    if(Number(known.source_row)!==row){
+      counters.row_moved++;issue(ref,row,"A","Fila de pedido",known.source_row,row,"El pedido ha cambiado de fila");
+    }
+    for(const [field,col,label] of [["supplier","C","Almacén"],["responsible","D","Responsable"],["delivery_location","E","Entrega"]]){
+      if(known[field]!==undefined&&order[field]!==undefined&&known[field]!==order[field])issue(ref,row,col,label,known[field],order[field],"Dato de identificación del pedido modificado");
+    }
+    const oldLines=(linesByOrder.get(known.id)||[]).sort((a,b)=>a.source_row-b.source_row),nowLines=order.lines;
+    const dateChanged=known.order_date!=null&&order.order_date!=null&&known.order_date!==order.order_date;
+    if(dateChanged){
+      counters.changed_order_dates++;
+      dateDetail(ref,row,"B","Fecha de pedido",known.order_date,order.order_date,"Fecha detectada; solo se aplica con identidad y cantidades intactas");
+      if(options.priority_from&&order.order_date<options.priority_from)issue(ref,row,"B","Fecha de pedido",known.order_date,order.order_date,"La fecha cruza el límite de revisión histórica");
+      if(oldLines.length!==nowLines.length)issue(ref,row,"B","Fecha de pedido",known.order_date,order.order_date,"La fecha y el número de materiales cambiaron simultáneamente");
+    }
     if(oldLines.length!==nowLines.length){
       if(nowLines.length>oldLines.length)counters.new_lines+=nowLines.length-oldLines.length;
       else counters.missing_lines+=oldLines.length-nowLines.length;
     }
-    // Compare by stable reference + description + occurrence index; never infer identity only by Excel row.
-    const sig=l=>String(l.reference||"").toUpperCase()+"|"+String(l.description||"").trim().replace(/\s+/g," ").toUpperCase();
-    const oldBySig=new Map();
-    for(const l of oldLines){
-      const k=sig(l);if(!oldBySig.has(k))oldBySig.set(k,[]);
-      oldBySig.get(k).push(l);
-    }
+    const oldBySig=new Map(),oldByRow=new Map(oldLines.map(l=>[Number(l.source_row),l])),nowRows=new Set();
+    for(const l of oldLines){const k=sig(l);if(!oldBySig.has(k))oldBySig.set(k,[]);oldBySig.get(k).push(l);}
     const unmatched=[];
     for(const n of nowLines){
+      const nr=Number(n.source_row),atRow=oldByRow.get(nr);
+      if(nowRows.has(nr))issue(ref,nr,null,"Fila de material",nr,nr,"Fila repetida en el snapshot");
+      nowRows.add(nr);
+      if(atRow){
+        if(String(atRow.reference||"")!==String(n.reference||""))issue(ref,nr,"G","Referencia",atRow.reference,n.reference,"Referencia de material modificada");
+        if(desc(atRow.description)!==desc(n.description))issue(ref,nr,"H","Descripción",atRow.description,n.description,"Descripción de material modificada");
+        if(dateChanged&&Number(atRow.requested_qty)!==Number(n.requested_qty))issue(ref,nr,"F","Cantidad",atRow.requested_qty,n.requested_qty,"La cantidad cambió a la vez que la fecha del pedido");
+        if(atRow.drive_line_finalized===true&&n.drive_line_finalized===false)issue(ref,nr,"M","Recepción","Recibido","No recibido","Una recepción confirmada no puede reabrirse automáticamente");
+      }else if(dateChanged)issue(ref,nr,null,"Material nuevo o desplazado","",n.reference||n.description,"La fecha cambió junto con las filas de material");
       const prev=oldBySig.get(sig(n))?.shift();
       if(!prev){unmatched.push(n);continue;}
-      if(Number(prev.source_row)!==n.source_row)counters.row_moved++;
+      if(Number(prev.source_row)!==nr){counters.row_moved++;issue(ref,nr,null,"Fila de material",prev.source_row,nr,"Material desplazado de fila");}
       if(Boolean(prev.drive_line_finalized)!==n.drive_line_finalized)counters.changed_status++;
       if(Number(prev.requested_qty)!==n.requested_qty)counters.changed_quantity++;
-      if(String(prev.observations||"")!==n.observations)counters.changed_observations++;
-      if(String(prev.albaran||"")!==n.albaran)counters.changed_albarans++;
+      if(String(prev.observations||"")!==String(n.observations||""))counters.changed_observations++;
+      if(String(prev.albaran||"")!==String(n.albaran||"")){
+        counters.changed_albarans++;
+        if(albaranDetails.length<40)albaranDetails.push([ref,nr,"J","Albarán",prev.albaran,n.albaran,"Muchos albaranes modificados simultáneamente"]);
+      }
     }
     // Solo admitir líneas NUEVAS al final del último pedido ya importado.
-    // Una referencia antigua sustituida, una línea insertada entre filas
-    // o un pedido anterior ampliado siguen exigiendo revisión humana.
     const remainingOriginal=[...oldBySig.values()].reduce((sum,items)=>sum+items.length,0);
-    const appendedSafely=unmatched.length>0 &&
-      Number(known.source_row)===lastExistingOrderRow &&
-      remainingOriginal===0 &&
-      nowLines.length===oldLines.length+unmatched.length &&
-      unmatched.every(line=>Number(line.source_row)>lastExistingLineRow);
-    if(unmatched.length&&!appendedSafely)counters.changed_reference+=unmatched.length;
+    const appendedSafely=unmatched.length>0&&Number(known.source_row)===lastExistingOrderRow&&remainingOriginal===0&&nowLines.length===oldLines.length+unmatched.length&&unmatched.every(line=>Number(line.source_row)>lastExistingLineRow);
+    if(unmatched.length&&!appendedSafely){
+      counters.changed_reference+=unmatched.length;
+      for(const n of unmatched)if(!oldByRow.has(Number(n.source_row)))issue(ref,n.source_row,null,"Material nuevo o desplazado","",n.reference||n.description,"No es una ampliación segura al final del último pedido");
+    }
+    for(const old of oldLines)if(!nowRows.has(Number(old.source_row)))issue(ref,old.source_row,null,"Material ausente",old.reference||old.description,"","Falta una fila de material previamente importada");
   }
-  for(const known of existingOrders)if(!seen.has(known.order_reference))counters.removed_orders++;
-  return {counts:counters,examples,requires_review:
-    counters.row_moved>0||counters.missing_lines>0||counters.changed_reference>0||
-    counters.removed_orders>0||counters.changed_albarans>20};
+  for(const known of existingOrders)if(!seen.has(known.order_reference)){
+    counters.removed_orders++;issue(known.order_reference,known.source_row,"A","Pedido ausente",known.order_reference,"","Pedido eliminado o renumerado; fila anterior");
+  }
+  if(counters.changed_albarans>20)for(const d of albaranDetails)issue(...d);
+  return {counts:counters,examples,review_details,review_total,date_details,requires_review:review_total>0||counters.row_moved>0||counters.missing_lines>0||counters.changed_reference>0||counters.removed_orders>0||counters.changed_albarans>20};
 }

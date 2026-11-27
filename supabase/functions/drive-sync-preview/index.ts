@@ -145,7 +145,7 @@ Deno.serve(async request=>{
         {reason:String(e?.message||"invalid").slice(0,100)});}
     }
     const existing=await pages((lo,hi)=>userDb.from("tracking_orders")
-       .select("id,source_row,order_reference,order_date,drive_finalized")
+       .select("id,source_row,order_reference,order_date,drive_finalized,supplier,responsible,delivery_location")
        .eq("source_id",source.file_id).order("id").range(lo,hi));
     const existingLines=[];
     for(let i=0;i<existing.length;i+=120){
@@ -156,7 +156,7 @@ Deno.serve(async request=>{
         .in("order_id",ids).order("id").range(lo,hi));
       existingLines.push(...part);
     }
-    const diff=compareSource(normalized.orders,existing,existingLines);
+    const diff=compareSource(normalized.orders,existing,existingLines,{priority_from:source.priority_from});
     const summary=normalized.summary;
     const baselineMatched=existing.length===summary.orders&&existingLines.length===summary.lines;
     const reviewRequired=diff.requires_review||legacyQuarantineChanged;
