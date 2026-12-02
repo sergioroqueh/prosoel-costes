@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 const source=readFileSync(new URL("../app/static/lga.js",import.meta.url),"utf8");
-const {calculateLga,EXAMPLE}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+const {calculateLga,EXAMPLE,CDT_CRITERIA}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
 const near=(a,b,t=1e-9)=>assert.ok(Math.abs(a-b)<t, a+" != "+b);
 test("JUST_2: paridad con el caso de referencia del Excel",()=>{
  const r=calculateLga(EXAMPLE);
@@ -41,8 +41,8 @@ test("Uso habitual destacado sin duplicar entradas; ajustes de protección plega
  assert.match(source,/id="lgaAdvanced"/);
  assert.match(source,/lgaTechSummary/);
  assert.match(source,/lgaFuseDetail/);
- assert.match(source,/fieldsB\.filter\(\(\[key\]\)=>key==="length"\|\|key==="material"\)/);
- assert.match(source,/fieldsB\.filter\(\(\[key\]\)=>key!=="length"&&key!=="material"&&key!=="fuse"\)/);
+ assert.match(source,/fieldsB\.filter\(\(\[key\]\)=>key==="criterion"\|\|key==="length"\|\|key==="material"\)/);
+ assert.match(source,/fieldsB\.filter\(\(\[key\]\)=>key!=="criterion"&&key!=="length"&&key!=="material"&&key!=="fuse"\)/);
  assert.match(source,/fieldsB\.filter\(\(\[key\]\)=>key==="fuse"\)/);
  assert.match(source,/1,6 × In ≤ 1,45 × Iz/);
  assert.match(source,/fill\(\{\.\.\.EXAMPLE,homes:0,watts:0,services:0,shops:0,garage:0,ev:0,other:0,length:""\}\)/);
@@ -53,7 +53,27 @@ test("Uso habitual destacado sin duplicar entradas; ajustes de protección plega
  assert.match(style,/\.lga-advanced\[open\]/);
  const app=readFileSync(new URL("../app/static/app.js",import.meta.url),"utf8");
  const html=readFileSync(new URL("../app/static/index.html",import.meta.url),"utf8");
- assert.match(app,/\.\/lga\.js\?v=20261117-layout-v2/);
- assert.match(html,/\.\/app\.js\?v=(?:20261117-(?:layout-v2|rebt-r\d+)|20261127-safe-dates-v1)/);
+ assert.match(app,/\.\/lga\.js\?v=20261202-cdt-v1/);
+ assert.match(html,/\.\/app\.js\?v=20261202-cdt-v1/);
  assert.match(html,/\.\/lga\.css\?v=20261117-layout-v2/);
+});
+
+test("Selector CDT: cinco esquemas y compatibilidad JUST_2",()=>{
+ const limits={"lga-unica":0.5,"lga-parcial":1,"di-varios":0.5,"di-unica":1,"di-sin-lga":1.5};
+ assert.deepEqual(Object.keys(CDT_CRITERIA),Object.keys(limits));
+ const d={...EXAMPLE,homes:0,services:150000,length:43,fuse:250,forced:120};
+ for(const [criterion,limit] of Object.entries(limits)){
+   const r=calculateLga({...d,criterion});
+   assert.deepEqual(r.errors,[]);near(r.limit,limit);near(r.limitV,4*limit);
+   assert.equal(r.chosen.voltageOk,r.chosen.drop<=limit);
+   assert.equal(r.criterion.di,criterion.startsWith("di-"));
+   if(r.criterion.di){assert.equal(r.chosen.neutral,null);assert.equal(r.chosen.tube,null);}
+ }
+ const lga=calculateLga({...d,criterion:"lga-unica"}),di=calculateLga({...d,criterion:"di-unica"});
+ near(lga.ib,di.ib);near(lga.chosen.drop,di.chosen.drop);near(lga.chosen.iz,di.chosen.iz);
+ assert.equal(lga.chosen.voltageOk,false);assert.equal(di.chosen.voltageOk,true);
+ assert.equal(di.ok,true);assert.equal(di.chosen.section,120);
+ assert.ok(calculateLga({...d,criterion:"invalid"}).errors.length);
+ assert.ok(calculateLga({...d,criterion:"constructor"}).errors.length);
+ assert.match(source,/id="lgaCriterionHint"/);
 });
