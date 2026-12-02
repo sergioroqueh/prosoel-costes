@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 const source=readFileSync(new URL("../app/static/lga.js",import.meta.url),"utf8");
-const {calculateLga,EXAMPLE,CDT_CRITERIA}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
+const {calculateLga,EXAMPLE,CDT_CRITERIA,FUSE_RATINGS}=await import("data:text/javascript;base64,"+Buffer.from(source).toString("base64"));
 const near=(a,b,t=1e-9)=>assert.ok(Math.abs(a-b)<t, a+" != "+b);
 test("JUST_2: paridad con el caso de referencia del Excel",()=>{
  const r=calculateLga(EXAMPLE);
@@ -45,7 +45,7 @@ test("Uso habitual destacado sin duplicar entradas; ajustes de protección plega
  assert.match(source,/fieldsB\.filter\(\(\[key\]\)=>key!=="criterion"&&key!=="length"&&key!=="material"&&key!=="fuse"\)/);
  assert.match(source,/fieldsB\.filter\(\(\[key\]\)=>key==="fuse"\)/);
  assert.match(source,/1,6 × In ≤ 1,45 × Iz/);
- assert.match(source,/fill\(\{\.\.\.EXAMPLE,homes:0,watts:0,services:0,shops:0,garage:0,ev:0,other:0,length:""\}\)/);
+ assert.match(source,/fill\(\{\.\.\.EXAMPLE,fuse:0,homes:0,watts:0,services:0,shops:0,garage:0,ev:0,other:0,length:""\}\)/);
  assert.match(source,/techSummary\.textContent=/);
  assert.match(source,/lga-fuse-warning/);
  const style=readFileSync(new URL("../app/static/lga.css",import.meta.url),"utf8");
@@ -53,8 +53,8 @@ test("Uso habitual destacado sin duplicar entradas; ajustes de protección plega
  assert.match(style,/\.lga-advanced\[open\]/);
  const app=readFileSync(new URL("../app/static/app.js",import.meta.url),"utf8");
  const html=readFileSync(new URL("../app/static/index.html",import.meta.url),"utf8");
- assert.match(app,/\.\/lga\.js\?v=20261202-cdt-v1/);
- assert.match(html,/\.\/app\.js\?v=20261202-cdt-v1/);
+ assert.match(app,/\.\/lga\.js\?v=20261202-fuse-auto-v1/);
+ assert.match(html,/\.\/app\.js\?v=20261202-fuse-auto-v1/);
  assert.match(html,/\.\/lga\.css\?v=20261117-layout-v2/);
 });
 
@@ -76,4 +76,32 @@ test("Selector CDT: cinco esquemas y compatibilidad JUST_2",()=>{
  assert.ok(calculateLga({...d,criterion:"invalid"}).errors.length);
  assert.ok(calculateLga({...d,criterion:"constructor"}).errors.length);
  assert.match(source,/id="lgaCriterionHint"/);
+});
+
+test("Fusible automático: calibre mínimo comercial, coordinación y modo manual",()=>{
+ const d={...EXAMPLE,homes:0,services:7360,length:43,criterion:"di-unica",fuse:0};
+ const small=calculateLga(d);near(small.ib,7360/(Math.sqrt(3)*400)); 
+ assert.equal(small.fuseRating,16);assert.equal(small.fuseMode,"auto");assert.equal(small.ok,true);
+ near(small.fusingCurrent,25.6);
+ const large=calculateLga({...d,services:150000});
+ assert.equal(large.fuseRating,250);assert.equal(large.auto.section,120);
+ assert.equal(large.rows.find(r=>r.section===95).fuseOk,false);
+ const manual=calculateLga({...d,fuse:250});
+ assert.equal(manual.fuseRating,250);assert.equal(manual.suggestedFuse,16);assert.equal(manual.fuseMode,"manual");
+ assert.ok(manual.auto.section>small.auto.section);
+ const low=calculateLga({...d,services:150000,fuse:200});
+ assert.equal(low.ok,false);
+ const forced=calculateLga({...d,services:150000,forced:95});assert.equal(forced.ok,false);
+ const above=calculateLga({...d,services:500000});
+ assert.equal(above.fuseRating,null);assert.equal(above.auto,null);assert.equal(above.ok,false);
+ const noSection=calculateLga({...d,services:300000});
+ assert.equal(noSection.fuseRating,500);assert.equal(noSection.ok,false);
+ const boundary=calculateLga({...d,services:32*Math.sqrt(3)*400});
+ assert.equal(boundary.fuseRating,32);
+ assert.equal(calculateLga({...d,services:32.001*Math.sqrt(3)*400}).fuseRating,35);
+ assert.ok(calculateLga({...d,ifRatio:1.5}).errors.length);
+ assert.equal(calculateLga({...EXAMPLE,fuse:0}).auto.section,185);
+ assert.deepEqual(FUSE_RATINGS,[16,20,25,32,35,40,50,63,80,100,125,160,200,250,315,400,500,630]);
+ assert.match(source,/autoOption.textContent=/);
+ assert.match(source,/fill\(\{\.\.\.EXAMPLE,fuse:0\}\);return true/);
 });
