@@ -115,6 +115,11 @@ begin
   if jsonb_typeof(p_expected_rules) is distinct from 'object' then
     raise exception 'Se requiere una vista previa de reglas';
   end if;
+  -- Serialize rule writers, including older import/admin code that does not take advisory locks.
+  -- This also protects the absent-rule case against concurrent inserts.
+  if coalesce(p_create_rules,true) then
+    lock table private.confirmed_import_normalization_rules in share row exclusive mode;
+  end if;
   -- Evita reglas para subgrupos ambiguos (misma fuente y texto en líneas sin seleccionar).
   if coalesce(p_create_rules,true) then
     for grp in
@@ -198,7 +203,9 @@ begin
       corrected_reference=excluded.corrected_reference,
       corrected_description=excluded.corrected_description,
       excluded=false,reason=excluded.reason,revision=excluded.revision,
-      reviewed_by=excluded.reviewed_by,reviewed_at=now();
+      reviewed_by=excluded.reviewed_by,reviewed_at=now()
+    where public.purchase_line_overrides.revision=old_revision;
+    if not found then raise exception 'La revisión de una compra cambió durante el guardado'; end if;
 
     insert into public.purchase_review_events
       (target_type,target_id,previous_value,next_value,reason,actor)
@@ -231,6 +238,8 @@ begin
         set evidence_lines=greatest(private.confirmed_import_normalization_rules.evidence_lines,
           excluded.evidence_lines),
             target_description=excluded.target_description,
+            approved_at=case when private.confirmed_import_normalization_rules.target_description is distinct from excluded.target_description or not private.confirmed_import_normalization_rules.active then now() else private.confirmed_import_normalization_rules.approved_at end,
+            approved_source=case when private.confirmed_import_normalization_rules.target_description is distinct from excluded.target_description or not private.confirmed_import_normalization_rules.active then excluded.approved_source else private.confirmed_import_normalization_rules.approved_source end,
             active=true
       where private.confirmed_import_normalization_rules.target_description is distinct from excluded.target_description
          or not private.confirmed_import_normalization_rules.active
