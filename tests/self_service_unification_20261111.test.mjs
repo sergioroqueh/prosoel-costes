@@ -11,7 +11,7 @@ const css=read("app/static/styles.css");
 
 test("Módulo de unificación: JavaScript válido y conectado",()=>{
   assert.doesNotThrow(()=>new Function(moduleSource.replace("export function initUnifyReferences","function initUnifyReferences")));
-  assert.match(js,/import \{ initUnifyReferences \} from ".\/unify_references\.js\?v=20261111-unify-v1"/);
+  assert.match(js,/import \{ initUnifyReferences \} from ".\/unify_references\.js\?v=20261209-unify-v2"/);
   assert.match(js,/canEdit:\(\)=>isSergioAdmin/);
   assert.match(js,/id="unifyFromPrice"/);
   assert.match(js,/unifyReferences\?\.openReference\(result\.reference\)/);
@@ -28,7 +28,7 @@ test("Pantalla con consulta, selección, confirmación y regla futura",()=>{
   assert.match(html,/mismo producto/);
   assert.match(html,/Las variantes nuevas quedan para revisión/);
   assert.match(moduleSource,/client\.rpc\("normalization_unify_lookup"/);
-  assert.match(moduleSource,/client\.rpc\("normalization_unify_save"/);
+  assert.match(moduleSource,/client\.rpc\("normalization_unify_save_v2"/);
   assert.match(moduleSource,/window\.confirm\(/);
   assert.match(css,/\.unify-group/);
 });
