@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "app/static/**"
+      - "tests/**"
       - "scripts/build_rebt_reader.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
@@ -31,6 +32,9 @@ jobs:
 
       - name: Verify LGA calculator
         run: node --test tests/lga_20261117.test.mjs
+
+      - name: Verify reference unification
+        run: node --test tests/self_service_unification_20261111.test.mjs
 
       - name: Verify safe Drive date corrections and diagnostics
         run: node --test tests/tracking_safe_order_dates_20261127.test.mjs tests/tracking_append_last_order_20261111.test.mjs tests/tracking_reconcile_sources_20261112.test.mjs tests/tracking_partial_receipts_20261112.test.mjs tests/tracking_drive_preview.test.mjs
