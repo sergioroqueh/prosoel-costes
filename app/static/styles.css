@@ -3183,6 +3183,22 @@ main { margin-top: 25px; }
 .unify-group-title strong { font-size:12px; }
 .unify-group-title small { color:#526c86; font-size:12px; line-height:1.35; white-space:pre-line; overflow-wrap:anywhere; }
 .unify-group-count { flex-shrink:0; font-size:11px; color:#687c91; text-align:right; max-width:112px; line-height:1.5; }
+
+/* Estado de normalización y regla vigente: bloque secundario compacto. */
+.unify-rule-summary { display:grid; justify-items:start; gap:5px; padding:0 12px 10px; min-width:0; }
+.unify-rule-badge { display:inline-flex; align-items:center; padding:3px 8px; border-radius:12px; font-size:11px; font-weight:700; line-height:1.35; color:#526c86; background:#e9eff5; }
+.unify-rule-badge[data-state="normalized"] { color:#17663c; background:#e5f3e9; }
+.unify-rule-badge[data-state="conflict"] { color:#87520b; background:#fff0d9; }
+.unify-rule-current { display:block; font-size:12px; line-height:1.4; color:#455f78; overflow-wrap:anywhere; }
+.unify-rule-label { display:block; font-size:10px; font-weight:700; color:#64778c; margin-bottom:2px; }
+.unify-rule-history { margin-top:10px; border:1px solid #d9e4ee; border-radius:9px; background:#f9fbfe; }
+.unify-rule-history > summary { cursor:pointer; padding:10px 12px; font-size:12px; font-weight:700; color:#36648e; }
+.unify-rule-history > p { margin:0 12px 10px; font-size:12px; line-height:1.45; color:#526c86; }
+.unify-rule-history > .unify-group { margin:0 10px 8px; padding:10px 12px; font-size:12px; line-height:1.45; overflow-wrap:anywhere; }
+.unify-rule-history > .unify-group > p { margin:5px 0; font-size:12px; }
+.unify-rule-history > .unify-group > small { font-size:11px; color:#64778c; }
+.unify-rule-history button { font-size:11px; padding:5px 9px; }
+
 .unify-group details { border-top:1px solid #e1e9f1; }
 .unify-group summary { font-size:11px; font-weight:700; color:#36648e; cursor:pointer; padding:10px 12px; }
 .unify-group-lines { background:#fff; max-height:220px; overflow-y:auto; }
