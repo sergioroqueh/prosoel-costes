@@ -98,7 +98,7 @@ export function initUnifyReferences({client,canEdit,onSaved=()=>{}}) {
       if(!node)continue;
       const conflict=Boolean(rule && canonical && rule.target_description!==canonical);
       node.textContent=rule ? (conflict ? "Regla diferente" : rule.active ? "Normalizada" : "Regla inactiva") : g.lines.some(l=>l.effective_description!==l.source_description) ? "Histórico corregido" : "Sin regla";
-      node.style.color=conflict?"#a15c00":rule?.active?"#16803d":"#64748b";
+      node.dataset.state=conflict?"conflict":rule?.active?"normalized":"muted";
     }
     historyNode.querySelectorAll('button').forEach(b=>b.disabled=busy || !canEdit() || b.dataset.latest!=="true");
     selectAll.disabled=busy;
@@ -120,8 +120,8 @@ export function initUnifyReferences({client,canEdit,onSaved=()=>{}}) {
         '<span><strong>'+escapeHtml(g.supplier)+'</strong><small>'+
         escapeHtml(g.source)+'</small></span></label>'+
         '<span class="unify-group-count">'+g.lines.length+' compras · '+escapeHtml(range)+'</span></div>'+
-        '<div style="padding:8px 0"><strong data-rule-state="'+i+'"></strong>'+
-        (rules[g.key]?'<small style="display:block">Regla actual: '+escapeHtml(rules[g.key].target_description)+' · '+escapeHtml(rules[g.key].target_reference)+'</small>':'')+
+        '<div class="unify-rule-summary"><strong class="unify-rule-badge" data-rule-state="'+i+'"></strong>'+
+        (rules[g.key]?'<small class="unify-rule-current"><span class="unify-rule-label">Regla actual</span>'+escapeHtml(rules[g.key].target_description)+' · '+escapeHtml(rules[g.key].target_reference)+'</small>':'')+
         '</div><details><summary>Ver pedidos y seleccionar líneas</summary>'+
         '<div class="unify-group-lines">'+g.lines.map(line=>
           '<label class="unify-line"><input type="checkbox" data-unify-line="'+escapeHtml(line.line_id)+'"'+(selectable(line)?"":" disabled")+'>'+
