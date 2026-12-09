@@ -43,7 +43,8 @@ create or replace function private.normalization_unify_save_v2(
   p_description text,
   p_create_rules boolean,
   p_note text,
-  p_expected_rules jsonb
+  p_expected_rules jsonb,
+  p_confirm_replace boolean
 )
 returns jsonb
 language plpgsql security definer
@@ -152,6 +153,7 @@ begin
         raise exception 'La regla apunta a otra referencia; requiere revisión técnica separada';
       end if;
       if actual_rule <> 'null'::jsonb and rule_existing.target_description<>canonical then
+        if p_confirm_replace is distinct from true then raise exception 'Confirma expresamente la sustitución'; end if;
         replaced := replaced+1;
       end if;
     end loop;
@@ -253,9 +255,42 @@ end;
 $function$;
 
 
-create function public.normalization_unify_save_v2(p_reference text,p_line_ids bigint[],p_expected_revisions integer[],p_description text,p_create_rules boolean,p_note text,p_expected_rules jsonb) returns jsonb
-language sql security invoker set search_path='' as $$select private.normalization_unify_save_v2(p_reference,p_line_ids,p_expected_revisions,p_description,p_create_rules,p_note,p_expected_rules)$$;
-revoke all on function private.normalization_unify_rules_v2(text), private.normalization_unify_save_v2(text,bigint[],integer[],text,boolean,text,jsonb) from public,anon,authenticated;
-grant execute on function private.normalization_unify_rules_v2(text), private.normalization_unify_save_v2(text,bigint[],integer[],text,boolean,text,jsonb) to authenticated;
-revoke all on function public.normalization_unify_rules_v2(text), public.normalization_unify_save_v2(text,bigint[],integer[],text,boolean,text,jsonb) from public,anon,authenticated;
-grant execute on function public.normalization_unify_rules_v2(text), public.normalization_unify_save_v2(text,bigint[],integer[],text,boolean,text,jsonb) to authenticated;
+create function public.normalization_unify_save_v2(p_reference text,p_line_ids bigint[],p_expected_revisions integer[],p_description text,p_create_rules boolean,p_note text,p_expected_rules jsonb,p_confirm_replace boolean) returns jsonb
+language sql security invoker set search_path='' as $$select private.normalization_unify_save_v2(p_reference,p_line_ids,p_expected_revisions,p_description,p_create_rules,p_note,p_expected_rules,p_confirm_replace)$$;
+revoke all on function private.normalization_unify_rules_v2(text), private.normalization_unify_save_v2(text,bigint[],integer[],text,boolean,text,jsonb,boolean) from public,anon,authenticated;
+grant execute on function private.normalization_unify_rules_v2(text), private.normalization_unify_save_v2(text,bigint[],integer[],text,boolean,text,jsonb,boolean) to authenticated;
+revoke all on function public.normalization_unify_rules_v2(text), public.normalization_unify_save_v2(text,bigint[],integer[],text,boolean,text,jsonb,boolean) from public,anon,authenticated;
+grant execute on function public.normalization_unify_rules_v2(text), public.normalization_unify_save_v2(text,bigint[],integer[],text,boolean,text,jsonb,boolean) to authenticated;
+
+-- Revert only the latest rule event, never historical purchase overlays.
+create function private.normalization_unify_revert_v2(p_event_id bigint) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare ev private.normalization_rule_history_v2%rowtype;
+ cur private.confirmed_import_normalization_rules%rowtype;
+ old_rule private.confirmed_import_normalization_rules%rowtype;
+begin
+ if auth.uid() is null or lower(coalesce(auth.jwt()->>'email','')) <> 'compras@prosoel.es'
+ or not exists(select 1 from public.app_users u where u.active and u.role='admin' and lower(u.email)='compras@prosoel.es') then
+ raise exception 'Acceso reservado a Sergio' using errcode='42501'; end if;
+ select * into strict ev from private.normalization_rule_history_v2 where id=p_event_id;
+ perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(ev.source_reference_key,20261111));
+ select * into strict cur from private.confirmed_import_normalization_rules where id=ev.rule_id for update;
+ if to_jsonb(cur) is distinct from ev.next_value or exists(select 1 from private.normalization_rule_history_v2 h where h.rule_id=ev.rule_id and h.id>ev.id) then
+ raise exception 'La regla tiene cambios posteriores. Actualiza la consulta.';
+ end if;
+ if ev.previous_value is null then
+ update private.confirmed_import_normalization_rules set active=false where id=cur.id;
+ else
+ old_rule:=jsonb_populate_record(null::private.confirmed_import_normalization_rules,ev.previous_value);
+ if (old_rule.supplier_id,old_rule.source_reference_key,old_rule.source_description_key) is distinct from (cur.supplier_id,cur.source_reference_key,cur.source_description_key) then
+ raise exception 'No se puede revertir un cambio de identidad';
+ end if;
+ update private.confirmed_import_normalization_rules set target_reference=old_rule.target_reference,target_description=old_rule.target_description,
+ evidence_lines=old_rule.evidence_lines,family=old_rule.family,approved_source=old_rule.approved_source,approved_at=old_rule.approved_at,active=old_rule.active where id=cur.id;
+ end if;
+ return jsonb_build_object('result','reverted','scope','future_rule_only');
+end $$;
+create function public.normalization_unify_revert_v2(p_event_id bigint) returns jsonb
+language sql security invoker set search_path='' as $$select private.normalization_unify_revert_v2(p_event_id)$$;
+revoke all on function private.normalization_unify_revert_v2(bigint),public.normalization_unify_revert_v2(bigint) from public,anon,authenticated;
+grant execute on function private.normalization_unify_revert_v2(bigint),public.normalization_unify_revert_v2(bigint) to authenticated;
