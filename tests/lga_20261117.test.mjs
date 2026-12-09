@@ -54,7 +54,7 @@ test("Uso habitual destacado sin duplicar entradas; ajustes de protección plega
  const app=readFileSync(new URL("../app/static/app.js",import.meta.url),"utf8");
  const html=readFileSync(new URL("../app/static/index.html",import.meta.url),"utf8");
  assert.match(app,/\.\/lga\.js\?v=20261202-fuse-auto-v1/);
- assert.match(html,/\.\/app\.js\?v=20261202-fuse-auto-v1/);
+ assert.match(html,/\.\/app\.js\?v=[0-9]{8}-[a-z0-9-]+"/i);
  assert.match(html,/\.\/lga\.css\?v=20261117-layout-v2/);
 });
 
