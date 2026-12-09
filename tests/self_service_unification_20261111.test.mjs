@@ -11,7 +11,7 @@ const css=read("app/static/styles.css");
 
 test("Módulo de unificación: JavaScript válido y conectado",()=>{
   assert.doesNotThrow(()=>new Function(moduleSource.replace("export function initUnifyReferences","function initUnifyReferences")));
-  assert.match(js,/import \{ initUnifyReferences \} from ".\/unify_references\.js\?v=20261209-unify-v2"/);
+  assert.match(js,/import \{ initUnifyReferences \} from ".\/unify_references\.js\?v=20261209-unify-v2(?:-ui1)?"/);
   assert.match(js,/canEdit:\(\)=>isSergioAdmin/);
   assert.match(js,/id="unifyFromPrice"/);
   assert.match(js,/unifyReferences\?\.openReference\(result\.reference\)/);
@@ -61,4 +61,13 @@ test("Exclusión de anónimos y otros usuarios en las funciones publicadas",()=>
   assert.match(sql,/revoke all on function public\.normalization_unify_save\(text,bigint\[\],integer\[\],text,boolean,text\) from public,anon,authenticated/);
   assert.match(sql,/grant execute on function public\.normalization_unify_lookup\(text\) to authenticated/);
   assert.match(sql,/grant execute on function public\.normalization_unify_save\(text,bigint\[\],integer\[\],text,boolean,text\) to authenticated/);
+});
+
+
+test("V2: estilos de reglas separados y compatibles con CSP",()=>{
+  assert.match(moduleSource,/class="unify-rule-summary"/);
+  assert.match(moduleSource,/class="unify-rule-badge"/);
+  assert.match(moduleSource,/node\.dataset\.state=/);
+  assert.match(css,/\.unify-rule-current\s*\{/);
+  assert.match(css,/\.unify-rule-badge\[data-state="normalized"\]/);
 });
