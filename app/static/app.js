@@ -9,6 +9,7 @@ import { fetchSupplierOfferRefsMap, supplierOfferRefsHtml } from "./supplier_off
 import { latestPricedPurchase, sortPurchasesNewestFirst } from "./purchase_ordering.js?v=20261106-last-net-date-v1";
 import { initUnifyReferences } from "./unify_references.js?v=20261209-unify-v2-ui1";
 
+import { initUnifilar } from "./unifilar.js?v=20261211-r1";
 import { initLga } from "./lga.js?v=20261202-fuse-auto-v1";
 import { initRebt } from "./rebt.js?v=20261117-r6";
 
@@ -92,6 +93,8 @@ const orderLookupWorkspace = document.getElementById("orderLookupWorkspace");
 const reviewTab = document.getElementById("reviewTab");
 const lgaTab = document.getElementById("lgaTab");
 const lgaWorkspace = document.getElementById("lgaWorkspace");
+const unifilarTab = document.getElementById("unifilarTab");
+const unifilarWorkspace = document.getElementById("unifilarWorkspace");
 const rebtTab = document.getElementById("rebtTab");
 const rebtWorkspace = document.getElementById("rebtWorkspace");
 const rebtDailyTeaser = document.getElementById("rebtDailyTeaser");
@@ -454,6 +457,9 @@ function showLogin(message = "") {
   trackingAllowed = false;
   isSergioAdmin = false;
   lga.close();
+  unifilar.close();
+  unifilarTab.classList.add("hidden");
+  unifilarTab.setAttribute("aria-pressed","false");
   rebt.reset();
   rebtWorkspace.classList.add("hidden");
   rebtTab.classList.add("hidden");
@@ -477,6 +483,9 @@ function showApp(user) {
   isLimitedAccount = LIMITED_ACCOUNT_EMAILS.has(String(user?.email || "").trim().toLowerCase());
   isSergioAdmin = false;
   lga.close();
+  unifilar.close();
+  unifilarTab.classList.add("hidden");
+  unifilarTab.setAttribute("aria-pressed","false");
   rebt.reset();
   rebtWorkspace.classList.add("hidden");
   rebtTab.classList.add("hidden");
@@ -513,6 +522,8 @@ async function verifyAccess(user) {
   workspaceTools.classList.toggle("hidden", !isSergioAdmin);
   lgaTab.classList.toggle("hidden", !isSergioAdmin);
   if (!isSergioAdmin) lga.close();
+  unifilarTab.classList.toggle("hidden", !isSergioAdmin);
+  if (!isSergioAdmin) unifilar.close();
   rebtTab.classList.toggle("hidden", !isSergioAdmin);
   if (isSergioAdmin) rebt.setUser(user);
   else rebt.reset();
@@ -1403,22 +1414,24 @@ function activateWorkspace(which) {
   // Solo Sergio (cuenta admin verificada) ve y puede abrir Normalización.
   const reviewing = which === "review" && isSergioAdmin;
   const lgaView = which === "lga" && isSergioAdmin;
+  const unifilarView = which === "unifilar" && isSergioAdmin;
   const rebtView = which === "rebt" && isSergioAdmin;
   const importing = which === "import" && currentUserRole === "admin";
   const lookingUpOrder = which === "orders";
   const trackingView = which === "tracking" && trackingAllowed;
-  const costs = !reviewing && !importing && !lookingUpOrder && !trackingView && !lgaView && !rebtView;
+  const costs = !reviewing && !importing && !lookingUpOrder && !trackingView && !lgaView && !rebtView && !unifilarView;
   costsWorkspace.classList.toggle("hidden", !costs);
   orderLookupWorkspace.classList.toggle("hidden", !lookingUpOrder);
   trackingWorkspace.classList.toggle("hidden", !trackingView);
   reviewWorkspace.classList.toggle("hidden", !reviewing);
   lgaWorkspace.classList.toggle("hidden", !lgaView);
+  unifilarWorkspace.classList.toggle("hidden", !unifilarView);
   rebtWorkspace.classList.toggle("hidden", !rebtView);
   importWorkspace.classList.toggle("hidden", !importing);
   costsTab.classList.toggle("is-active", costs);
   orderLookupTab.classList.toggle("is-active", lookingUpOrder);
   trackingTab.classList.toggle("is-active", trackingView);
-  workspaceTools.classList.toggle("is-current", reviewing || lgaView || rebtView);
+  workspaceTools.classList.toggle("is-current", reviewing || lgaView || rebtView || unifilarView);
   workspaceTools.open = false;
   importTab.classList.toggle("is-active", importing);
   costsTab.setAttribute("aria-selected", String(costs));
@@ -1426,8 +1439,10 @@ function activateWorkspace(which) {
   trackingTab.setAttribute("aria-selected", String(trackingView));
   reviewTab.setAttribute("aria-pressed", String(reviewing));
   lgaTab.setAttribute("aria-pressed", String(lgaView));
+  unifilarTab.setAttribute("aria-pressed", String(unifilarView));
   rebtTab.setAttribute("aria-pressed", String(rebtView));
   if (lgaView) lga.open();
+  if (unifilarView) unifilar.open();
   if (rebtView) rebt.open();
   importTab.setAttribute("aria-selected", String(importing));
   if (reviewing && !reviewLoaded) runReviewSearch();
@@ -2340,6 +2355,7 @@ costsTab.addEventListener("click", () => activateWorkspace("costs"));
 orderLookupTab.addEventListener("click", () => activateWorkspace("orders"));
 trackingTab.addEventListener("click", () => { if (trackingAllowed) activateWorkspace("tracking"); });
 reviewTab.addEventListener("click", () => activateWorkspace("review"));
+unifilarTab.addEventListener("click", () => { if (isSergioAdmin) activateWorkspace("unifilar"); });
 lgaTab.addEventListener("click", () => { if (isSergioAdmin) activateWorkspace("lga"); });
 rebtTab.addEventListener("click", () => { if (isSergioAdmin) activateWorkspace("rebt"); });
 importTab.addEventListener("click", () => activateWorkspace("import"));
@@ -2942,6 +2958,7 @@ const orderLookup = initOrderLookup({
 
 const tracking = initTracking({client:supabase,escapeHtml,canManageSources:()=>trackingAllowed&&currentUserRole==="admin"});
 
+const unifilar = initUnifilar({container:unifilarWorkspace,canOpen:()=>isSergioAdmin});
 const lga = initLga({container:lgaWorkspace,canOpen:()=>isSergioAdmin});
 const rebt = initRebt({container:rebtWorkspace,teaser:rebtDailyTeaser,client:supabase,canOpen:()=>isSergioAdmin,onNavigate:()=>activateWorkspace("rebt")});
 
