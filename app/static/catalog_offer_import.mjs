@@ -39,7 +39,7 @@ export function prepareOfferBatch(input, asOf) {
       const [family,subcategory,brand,ref,description,unit,quantity,gross,discount,raee,net,total,printed,calc,difference,issued,expires,,offer,pages,condition,,notes,pdf]=r;
       if(![family,subcategory,brand,ref,description,unit,offer,pages,pdf].every(x=>txt(x))) throw Error("Campo textual obligatorio");
       if(!["ud","m","rollo 5 m","perfil 2 m"].includes(unit)) throw Error("Unidad no reconocida");
-      if(![quantity,gross,discount,raee,net,total,printed,calc,difference].every(num)||quantity<=0||gross<=0||net<=0||raee<0||discount<0||discount>=1||!close(net,gross*(1-discount))||!close(total,net+raee)||!close(calc,quantity*net,0.011)||!close(difference,Math.abs(printed-calc),0.011)) throw Error("Precio o cálculo incoherente");
+      if(![quantity,gross,discount,raee,net,total,printed,calc,difference].every(num)||quantity<=0||gross<=0||net<=0||printed<0||calc<0||raee<0||discount<0||discount>=1||!close(net,gross*(1-discount))||!close(total,net+raee)||!close(calc,quantity*net,0.011)||!close(difference,Math.abs(printed-calc),0.011)) throw Error("Precio o cálculo incoherente");
       const date=iso(issued),valid_until=optionalDate(expires);
       if(valid_until&&valid_until<date) throw Error("Validez anterior a emisión");
       const control_status=controls.get(key([txt(offer),date]));
@@ -69,7 +69,9 @@ export function prepareOfferBatch(input, asOf) {
   const exact=new Map(), events=new Map(), identities=new Map();
   for(const row of rows) {
     if(!exact.has(row.fingerprint)) exact.set(row.fingerprint,{...row,locations:[]});
-    exact.get(row.fingerprint).locations.push({source_sha256:sha256,pdf_sha256,pdf:row.pdf,pages:row.pages,source_row:row.source_row});
+    const target=exact.get(row.fingerprint);
+    target.flags=[...new Set([...target.flags,...row.flags])];
+    target.locations.push({source_sha256:sha256,pdf_sha256,pdf:row.pdf,pages:row.pages,source_row:row.source_row,notes:row.notes,control_status:row.control_status});
   }
   for(const row of exact.values()) {
     if(!events.has(row.event)) events.set(row.event,[]);
@@ -80,8 +82,10 @@ export function prepareOfferBatch(input, asOf) {
   for(const group of events.values()) if(group.length>1) for(const row of group) row.flags.push("same_offer_conflict");
   const latest=[];
   for(const group of identities.values()) {
-    const date=group.reduce((d,r)=>r.date>d?r.date:d,"");
-    const options=group.filter(r=>r.date===date);
+    const dated=group.filter(r=>r.date<=asOf);
+    const date=dated.reduce((d,r)=>r.date>d?r.date:d,"");
+    if(!date) continue;
+    const options=dated.filter(r=>r.date===date);
     // Never use offer number as a proxy for priority or silently discard same-day alternatives.
     latest.push({identity:group[0].identity,date,options,needs_review:options.length>1||options.some(r=>r.flags.length>0),eligible_for_estimate:false});
   }
