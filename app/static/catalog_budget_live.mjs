@@ -1,6 +1,8 @@
 // R06B: live pilot workspace. No demo fallback, no estimations, no final approvals.
 import {createCatalogClient} from "./catalog_budget_client.mjs";
 import {previewModel} from "./catalog_budget_preview.mjs";
+import {mountDocumentaryEditor,mountAdvancedFilters} from "./catalog_documentary_ui.mjs";
+import {buildAdvancedQuery} from "./catalog_documentary_review.mjs";
 export function initBudgetCatalogLive({container,client,canOpen,fieldsFor}){
  const api=createCatalogClient({client,canOpen}), m=previewModel;
  let mounted=false,serial=0,selected=null,next=null,locatorNext=null,detail=null,filter=null,busy=false;
@@ -33,16 +35,18 @@ export function initBudgetCatalogLive({container,client,canOpen,fieldsFor}){
    const history=el("details"),sum=el("summary","Historial de revisión ("+d.history.length+")");history.append(sum);
    for(const event of d.history)history.append(el("p",text(event.reviewed_at)+" · "+text(event.decision)+" · "+text(event.evidence?.notes,"Sin notas")));
    panel.append(history);
-   const notes=el("textarea");notes.maxLength=4000;notes.rows=4;notes.id="liveNotes";notes.value=typeof d.latestEvent?.evidence?.notes==="string"?d.latestEvent.evidence.notes:"";
+   const notes=el("textarea");notes.maxLength=4000;notes.rows=4;notes.id="liveNotes";notes.value=d.state!=="stale"&&typeof d.latestEvent?.evidence?.notes==="string"?d.latestEvent.evidence.notes:"";
+   const category=selected?.subcategory||filter?.subcategory;
+   const editor=mountDocumentaryEditor(panel,{detail:d,subcategory:category,fields:fieldsFor(category)||[],labels:m.labels});
    const label=el("label","Notas o motivo de revisión");label.htmlFor=notes.id;
-   const decision=el("select");decision.id="liveDecision";setOptions(decision,[["draft","Guardar borrador"],["conflict","Marcar conflicto"],["rejected","Rechazar observación"]]);
+   const decision=el("select");decision.id="liveDecision";setOptions(decision,[["draft","Guardar borrador"],["reviewed","Registrar revisión documental"],["conflict","Marcar conflicto"],["rejected","Rechazar observación"]]);
    const dl=el("label","Decisión");dl.htmlFor=decision.id;
    panel.append(label,notes,dl,decision,button("Guardar revisión",async()=>{
     if(!detail||busy)return;
     const saveToken=begin(),original=detail;lockSave(true);status("Guardando revisión…");
-    try{await api.saveDraft(original,notes.value,decision.value);if(!valid(saveToken))return;lockSave(false);await loadDetail(locator);}
+    try{await api.saveEvidence(original,editor.read(notes.value),decision.value);if(!valid(saveToken))return;lockSave(false);await loadDetail(locator);}
     catch(e){if(valid(saveToken)){lockSave(false);if(e.code==="conflict"){clearDetail();status("Conflicto de versión. Vuelve a abrir la observación.");}else error(e,saveToken);}}
-   }),el("p","En esta fase solo se guardan borradores, conflictos o rechazos. La confirmación técnica final está pendiente."));
+   }),el("p","La revisión documental exige todos los atributos mínimos y evidencia explícita. No habilita estimaciones ni aprueba precios."));
    status("Observación cargada. Sin estimación automática.");
   }catch(e){error(e,token);}
  }
@@ -66,14 +70,15 @@ export function initBudgetCatalogLive({container,client,canOpen,fieldsFor}){
    const page=await api.candidates({...filter,cursor});if(!valid(token))return;
    for(const r of page.items){const tr=el("tr");for(const v of [m.byId(r.subcategory)?.label??r.subcategory,r.parameter,r.source==="compra"?"Compra":"Oferta",r.state==="incompleto"?"Incompleto":"Perfil mínimo"])tr.append(el("td",v));const td=el("td");td.append(button("Ver observaciones",()=>loadObservations(r)));tr.append(td);q("liveRows").append(tr);}
    next=page.next;q("liveMore").classList.toggle("hidden",!next);
-   status(q("liveRows").children.length+" candidatos cargados. No son materiales aprobados.");
-   if(!q("liveRows").children.length)status("No hay candidatos con este parámetro. No se extrapolan precios.");
+   status(q("liveRows").children.length+(filter.reviewQuery?" candidatos con evidencia revisada. No son precios aprobados.":" candidatos cargados. No son materiales aprobados."));
+   if(!q("liveRows").children.length)status(filter.reviewQuery?"No hay evidencia revisada que cumpla estos filtros. Vuelve a todos los candidatos para completar fichas.":"No hay candidatos con este parámetro. No se extrapolan precios.");
   }catch(e){error(e,token);}
  }
  async function options(){
   if(busy)return;const token=begin();clearObservations();q("liveRows").replaceChildren();q("liveMore").classList.add("hidden");q("liveParam").disabled=true;
   const category=q("liveSub").value,s=q("liveSource").value||null;
-  filter={subcategory:category,s,browse:null};
+  filter={subcategory:category,s,browse:null,reviewQuery:null};
+  mountAdvancedFilters(q("liveAdvanced"),{subcategory:category,fields:fieldsFor(category)||[],labels:m.labels,onApply:input=>{if(busy||!filter||filter.subcategory!==category)return;try{const reviewQuery=buildAdvancedQuery(category,input);filter={...filter,reviewQuery};loadRows();}catch(e){status(e.message);}},onReset:()=>{if(busy||!filter)return;filter={...filter,reviewQuery:null};loadRows();}});
   const c=m.byId(category);q("liveParamLabel").textContent=c?.parameter??"Parámetro";
   q("liveRequired").replaceChildren(...(fieldsFor(category)||[]).map(k=>el("li",m.labels[k]||k)));
   status("Cargando parámetros del banco privado…");
@@ -87,7 +92,7 @@ export function initBudgetCatalogLive({container,client,canOpen,fieldsFor}){
   if(mounted)return true;
   if(!api.open()){close();return false;}
   mounted=true;container.classList.remove("hidden");
-  container.innerHTML='<header class="lga-head catalog-head"><div><span class="lga-kicker">OFICINA TÉCNICA · HERRAMIENTAS</span><h2>Catálogo para presupuestar</h2><p>Banco privado · revisión de observaciones</p></div><span class="lga-private">Piloto</span></header><div class="catalog-notice"><strong>Estimaciones bloqueadas</strong><span>Consulta de candidatos y observaciones originales. Los importes registrados no son estimaciones aprobadas.</span></div><section class="catalog-panel"><div class="catalog-fields"><label for="liveSub">Material<select id="liveSub"></select></label><label for="liveSource">Origen<select id="liveSource"><option value="">Ambas fuentes</option><option value="compra">Compras</option><option value="oferta">Ofertas</option></select></label><label for="liveParam"><span id="liveParamLabel">Parámetro</span><select id="liveParam" disabled></select></label></div><details class="catalog-details"><summary>Características requeridas para estimar</summary><ul id="liveRequired"></ul></details><p id="liveStatus" role="status" aria-live="polite"></p><div class="catalog-table-wrap"><table class="catalog-table"><thead><tr><th>Material</th><th>Parámetro</th><th>Origen</th><th>Estado técnico</th><th>Acción</th></tr></thead><tbody id="liveRows"></tbody></table></div><button id="liveMore" type="button" class="secondary-button hidden">Más candidatos</button></section><div class="catalog-summary"><section class="catalog-panel"><span>Compras PROSOEL</span><b>— €</b><small>Sin estimación aprobada</small></section><section class="catalog-panel"><span>Ofertas comerciales</span><b>— €</b><small>Sin estimación aprobada</small></section></div><section class="catalog-panel"><h3>Observaciones de la referencia seleccionada</h3><div id="liveObservations"></div><button id="liveObsMore" class="secondary-button hidden" type="button">Más observaciones</button></section><section id="liveDetail" class="catalog-panel hidden"></section>';
+  container.innerHTML='<header class="lga-head catalog-head"><div><span class="lga-kicker">OFICINA TÉCNICA · HERRAMIENTAS</span><h2>Catálogo para presupuestar</h2><p>Banco privado · revisión de observaciones</p></div><span class="lga-private">Piloto</span></header><div class="catalog-notice"><strong>Estimaciones bloqueadas</strong><span>Consulta de candidatos y observaciones originales. Los importes registrados no son estimaciones aprobadas.</span></div><section class="catalog-panel"><div class="catalog-fields"><label for="liveSub">Material<select id="liveSub"></select></label><label for="liveSource">Origen<select id="liveSource"><option value="">Ambas fuentes</option><option value="compra">Compras</option><option value="oferta">Ofertas</option></select></label><label for="liveParam"><span id="liveParamLabel">Parámetro</span><select id="liveParam" disabled></select></label></div><details class="catalog-details"><summary>Características requeridas para estimar</summary><ul id="liveRequired"></ul></details><div id="liveAdvanced"></div><p id="liveStatus" role="status" aria-live="polite"></p><div class="catalog-table-wrap"><table class="catalog-table"><thead><tr><th>Material</th><th>Parámetro</th><th>Origen</th><th>Estado técnico</th><th>Acción</th></tr></thead><tbody id="liveRows"></tbody></table></div><button id="liveMore" type="button" class="secondary-button hidden">Más candidatos</button></section><div class="catalog-summary"><section class="catalog-panel"><span>Compras PROSOEL</span><b>— €</b><small>Sin estimación aprobada</small></section><section class="catalog-panel"><span>Ofertas comerciales</span><b>— €</b><small>Sin estimación aprobada</small></section></div><section class="catalog-panel"><h3>Observaciones de la referencia seleccionada</h3><div id="liveObservations"></div><button id="liveObsMore" class="secondary-button hidden" type="button">Más observaciones</button></section><section id="liveDetail" class="catalog-panel hidden"></section>';
   const sub=q("liveSub");
   for(const [family,label] of Object.entries(m.families)){const group=el("optgroup");group.label=label;for(const c of m.catalog.filter(c=>c.family===family)){const o=el("option",c.label);o.value=c.id;group.append(o);}sub.append(group);}
   sub.addEventListener("change",options);q("liveSource").addEventListener("change",options);
