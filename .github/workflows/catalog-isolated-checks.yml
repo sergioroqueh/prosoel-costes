@@ -109,3 +109,8 @@ jobs:
             grep -q 'data-catalog-result="pass"' "/tmp/catalog-${size}.html"
             grep -o 'CATALOG_BROWSER_PASS [0-9]*' "/tmp/catalog-${size}.html" | head -1
           done
+          for size in 1366,900 390,844; do
+            "$chrome" --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --virtual-time-budget=5000 --window-size="$size" --dump-dom http://127.0.0.1:8765/tests/catalog_budget_live_browser.html > "/tmp/catalog-live-${size}.html"
+            grep -q 'data-catalog-result="pass"' "/tmp/catalog-live-${size}.html"
+            grep -o 'CATALOG_LIVE_BROWSER_PASS [0-9]*' "/tmp/catalog-live-${size}.html" | head -1
+          done
