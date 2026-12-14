@@ -4,7 +4,7 @@ import {initBudgetCatalogLive} from "../app/static/catalog_budget_live.mjs";
 import {fieldsFor} from "../app/static/catalog_price_estimator.mjs";
 const mount=document.querySelector("#mount"),result=document.querySelector("#result");
 const q=id=>document.getElementById(id);
-let allowed=true,count=0,event=null,conflict=false,missing=false,hold=null;
+let allowed=true,count=0,event=null,conflict=false,missing=false,hold=null,advancedCall=null,appendCount=0;
 const check=(name,pass)=>{if(!pass)throw Error(name);count++};
 const wait=async test=>{for(let i=0;i<60;i++){if(test())return;await new Promise(r=>setTimeout(r,10));}throw Error("Timeout");};
 const observation={source:"purchase",observation_id:"1",observation_date:"2026-12-10",source_eligible:true,fact_revision:"a".repeat(64),identity_revision:"b".repeat(64),fact:{description_original:"<b>TEST</b>",net:10,source_file:"synthetic.xlsx",source_row:5}};
@@ -12,9 +12,10 @@ const client={rpc:async(name,args)=>{
  if(missing)return {error:{code:"PGRST202"}};
  if(name==="catalog_navigation_options_v1"){if(hold)return new Promise(r=>{hold.resolve=r});return {data:{items:[{browse_value:5,candidate_count:1}],truncated:false,estimate_ready:false}};}
  if(name==="catalog_candidates_page_v1")return {data:{items:[{source:"compra",id:"1",subcategory:args.p_subcategory,browse_value:5,profile_state:"incompleto",estimate_ready:false}],next_cursor:null,estimate_ready:false}};
+ if(name==="catalog_review_search_v1"){advancedCall=args;return {data:{items:args.p_query.brand==="TEST"?[{source:"compra",id:"1",subcategory:args.p_subcategory,browse_value:5,profile_state:"incompleto",estimate_ready:false}]:[],next_cursor:null,estimate_ready:false,reviewed_only:true}};}
  if(name==="catalog_candidate_observations_v1")return {data:{items:[{source:"purchase",observation_id:"1",observation_date:"2026-12-10",source_eligible:true}],next_cursor:null,estimate_ready:false}};
- if(name==="catalog_review_get_v1")return {data:{observation,state:event?"draft":"pending",latest_event_id:event?"2":"0",latestEvent:event,history:event?[event]:[],estimate_ready:false}};
- if(name==="catalog_review_append_v1"){if(conflict)return {error:{code:"40001"}};event={decision:args.p_decision,evidence:args.p_evidence};return {data:{event_id:"2",decision:args.p_decision,estimate_ready:false}};}
+ if(name==="catalog_review_get_v1")return {data:{observation,state:event?event.decision:"pending",latest_event_id:event?"2":"0",latestEvent:event,history:event?[event]:[],estimate_ready:false}};
+ if(name==="catalog_review_append_v1"){appendCount++;if(conflict)return {error:{code:"40001"}};event={decision:args.p_decision,evidence:args.p_evidence};return {data:{event_id:"2",decision:args.p_decision,estimate_ready:false}};}
  throw Error("Unexpected RPC");
 }};
 const app=initBudgetCatalogLive({container:mount,client,canOpen:()=>allowed,fieldsFor});
@@ -32,6 +33,29 @@ try{
  q("liveNotes").value="nota sintética";q("liveDetail").querySelector("button").click();
  await wait(()=>q("liveNotes")?.value==="nota sintética"&&q("liveDetail")?.textContent.includes("Revisión: draft"));
  check("draft persisted by fake RPC",event.evidence.notes==="nota sintética"&&event.decision==="draft");
+ q("liveDecision").value="reviewed";const before=appendCount;q("liveDetail").querySelector("button").click();
+ await wait(()=>q("liveStatus").textContent.includes("Identidad del fabricante"));
+ check("incomplete documentary review not sent",appendCount===before);
+ const set=(id,v)=>{q(id).value=v;q(id).dispatchEvent(new Event("input",{bubbles:true}));};
+ for(const [id,v] of Object.entries({docManufacturer:"TEST",docReference:"0001",docUnit:"ud",docScope:"supply_only",docRestriction:"unrestricted",docBasis:"net_ex_vat_ex_raee",docIdentityDoc:"synthetic.pdf",docIdentityLoc:"p1",docCommercialDoc:"synthetic.xlsx",docCommercialLoc:"row 5",docQuantityKind:"exact",docQuantityExact:"10",docQuantityEvidence:"synthetic row 5"}))set(id,v);
+ for(const [k,v] of Object.entries({power_w:"5",lumens:"450",cct_k:"4000",ip:"IP44",mounting:"EMPOTRADO"})){set("doc-"+k,v);set("doc-"+k+"-document","synthetic.pdf");set("doc-"+k+"-locator","p1");}
+ for(const k of ["technical","unit","commercial","comparability"])q("docConfirm-"+k).checked=true;
+ set("doc-power_w","6");
+ check("edit resets confirmations",!q("docConfirm-technical").checked&&!q("docConfirm-comparability").checked);
+ set("doc-power_w","5");for(const k of ["technical","unit","commercial","comparability"])q("docConfirm-"+k).checked=true;
+ q("liveDetail").querySelector("button").click();
+ await wait(()=>q("liveDetail")?.textContent.includes("Revisión: reviewed"));
+ check("documentary review not price approval",event.decision==="reviewed"&&event.evidence.attributes.power_w===5&&event.evidence.manufacturerReference==="0001"&&!Object.hasOwn(event.evidence,"net")&&Array.from(mount.querySelectorAll(".catalog-summary b")).every(n=>n.textContent==="— €"));
+ set("advBrand","TEST");set("advQty","10");set("adv-power_w","5");
+ q("liveAdvanced").querySelector("button").click();
+ await wait(()=>advancedCall&&q("liveRows").children.length===1);
+ check("reviewed search typed",advancedCall.p_query.brand==="TEST"&&advancedCall.p_query.quantity===10&&advancedCall.p_query.attributes.power_w===5);
+ set("advBrand","OTHER");q("liveAdvanced").querySelector("button").click();
+ await wait(()=>q("liveStatus").textContent.includes("No hay evidencia revisada"));
+ check("reviewed search no match",q("liveRows").children.length===0);
+ q("liveAdvanced").querySelectorAll("button")[1].click();await wait(()=>q("liveRows").children.length===1);
+ q("liveRows").querySelector("button").click();await wait(()=>q("liveObservations").children.length===1);
+ q("liveObservations").querySelector("button").click();await wait(()=>q("liveNotes")!==null);
  conflict=true;q("liveNotes").value="otra";q("liveDetail").querySelector("button").click();
  await wait(()=>q("liveStatus").textContent.includes("Conflicto de versión"));
  check("conflict clears detail",q("liveDetail").classList.contains("hidden"));
