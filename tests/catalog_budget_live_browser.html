@@ -4,7 +4,7 @@ import {initBudgetCatalogLive} from "../app/static/catalog_budget_live.mjs";
 import {fieldsFor} from "../app/static/catalog_price_estimator.mjs";
 const mount=document.querySelector("#mount"),result=document.querySelector("#result");
 const q=id=>document.getElementById(id);
-let allowed=true,count=0,event=null,conflict=false,missing=false,hold=null,advancedCall=null,appendCount=0;
+let allowed=true,count=0,event=null,conflict=false,missing=false,hold=null,advancedCall=null,appendCount=0,approvalGate=false,rangeGate=false,approval=null,approvalWrites=0,rangeCalls=0;
 const check=(name,pass)=>{if(!pass)throw Error(name);count++};
 const wait=async test=>{for(let i=0;i<60;i++){if(test())return;await new Promise(r=>setTimeout(r,10));}throw Error("Timeout");};
 const observation={source:"purchase",observation_id:"1",observation_date:"2026-12-10",source_eligible:true,fact_revision:"a".repeat(64),identity_revision:"b".repeat(64),fact:{description_original:"<b>TEST</b>",net:10,source_file:"synthetic.xlsx",source_row:5}};
@@ -16,6 +16,16 @@ const client={rpc:async(name,args)=>{
  if(name==="catalog_candidate_observations_v1")return {data:{items:[{source:"purchase",observation_id:"1",observation_date:"2026-12-10",source_eligible:true}],next_cursor:null,estimate_ready:false}};
  if(name==="catalog_review_get_v1")return {data:{observation,state:event?event.decision:"pending",latest_event_id:event?"2":"0",latestEvent:event,history:event?[event]:[],estimate_ready:false}};
  if(name==="catalog_review_append_v1"){appendCount++;if(conflict)return {error:{code:"40001"}};event={decision:args.p_decision,evidence:args.p_evidence};return {data:{event_id:"2",decision:args.p_decision,estimate_ready:false}};}
+ if(name==="catalog_approval_get_v1")return {data:{state:approval?.decision??"pending",latest_approval_id:approval?"3":"0",review_event_id:event?"2":"0",fact_revision:observation.fact_revision,identity_revision:observation.identity_revision,approval_writes_enabled:approvalGate,ranges_enabled:rangeGate,last_decision:approval,estimate_ready:false}};
+ if(name==="catalog_approval_append_v1"){approvalWrites++;if(!approvalGate&&args.p_decision==="approved")return {error:{code:"55000"}};approval={decision:args.p_decision,document:args.p_document,locator:args.p_locator,reason:args.p_reason};return {data:{approval_id:"3",decision:args.p_decision,estimate_ready:false}};}
+ if(name==="catalog_range_preview_v1"){
+  rangeCalls++;
+  if(!rangeGate)return {data:{status:"hold_disabled",purchase:null,offer:null,estimate_ready:false}};
+  const stat={count:1,min:10,median:10,max:10};
+  const empty={scope_count:0,sample:0,not_included:0,known_collision_held:0,status:"no_evidence",net:null,raee:null,raee_unknown:0,net_plus_raee:null,by_brand:[],trace:[],trace_truncated:false};
+  const purchase={...empty,scope_count:2,sample:1,not_included:1,status:"single_price",net:stat,raee_unknown:1,by_brand:[{brand:"TEST",sample:1,net:stat,raee:null,raee_unknown:1,net_plus_raee:null}],trace:[{observation_id:"1",approval_id:"3",review_event_id:"2",date:"2026-12-10"}]};
+  return {data:{status:"preview_only",policy_version:"R06E-v1",as_of:args.p_query.asOf,scope:"classified_candidate_universe_current_snapshot",purchase,offer:empty,estimate_ready:false}};
+ }
  throw Error("Unexpected RPC");
 }};
 const app=initBudgetCatalogLive({container:mount,client,canOpen:()=>allowed,fieldsFor});
@@ -46,7 +56,30 @@ try{
  q("liveDetail").querySelector("button").click();
  await wait(()=>q("liveDetail")?.textContent.includes("Revisión: reviewed"));
  check("documentary review not price approval",event.decision==="reviewed"&&event.evidence.attributes.power_w===5&&event.evidence.manufacturerReference==="0001"&&!Object.hasOwn(event.evidence,"net")&&Array.from(mount.querySelectorAll(".catalog-summary b")).every(n=>n.textContent==="— €"));
+ q("liveApprovalPanel").querySelector("button").click();
+ await wait(()=>q("liveApprovalPanel").textContent.includes("Aprobaciones nuevas desactivadas"));
+ check("default approval gate",approvalWrites===0&&!q("approval-document"));
+ approvalGate=true;q("liveApprovalPanel").querySelector("button").click();
+ await wait(()=>q("approval-document")!==null);
+ set("approval-document","synthetic audit");set("approval-locator","p1");set("approval-reason","checked");
+ q("liveApprovalPanel").querySelector("button").click();
+ await wait(()=>q("liveStatus").textContent.includes("Confirma explícitamente"));
+ check("approval explicit confirmation",approvalWrites===0);
+ q("approval-confirm").checked=true;q("liveApprovalPanel").querySelector("button").click();
+ await wait(()=>approval?.decision==="approved"&&q("liveApprovalPanel")?.textContent.includes("Consultar estado"));
+ check("approval separate from ranges",approvalWrites===1&&Array.from(mount.querySelectorAll(".catalog-summary b")).every(n=>n.textContent==="— €"));
  set("advBrand","TEST");set("advQty","10");set("adv-power_w","5");
+ q("advRangePreview").click();
+ await wait(()=>q("liveRangeStatus").textContent.includes("Completa unidad"));
+ check("partial range blocked",rangeCalls===0);
+ for(const [id,v] of Object.entries({advUnit:"ud",advAge:"365","adv-lumens":"450","adv-cct_k":"4000","adv-ip":"IP44","adv-mounting":"EMPOTRADO"}))set(id,v);
+ q("advRangePreview").click();await wait(()=>q("liveRangeStatus").textContent.includes("Rangos desactivados"));
+ check("server range gate",rangeCalls===1&&Array.from(mount.querySelectorAll(".catalog-summary b")).every(n=>n.textContent==="— €"));
+ rangeGate=true;q("advRangePreview").click();await wait(()=>q("liveRangeStatus").textContent.includes("Vista previa de material"));
+ check("synthetic single price and unknown RAEE",q("livePurchaseRange").textContent.includes("Una referencia; no es un rango")&&q("livePurchaseRange").textContent.includes("RAEE desconocido")&&q("liveOfferRange").textContent.includes("Sin evidencia"));
+ set("adv-power_w","6");
+ check("filter edit clears range",Array.from(mount.querySelectorAll(".catalog-summary b")).every(n=>n.textContent==="— €"));
+ set("adv-power_w","5");
  q("liveAdvanced").querySelector("button").click();
  await wait(()=>advancedCall&&q("liveRows").children.length===1);
  check("reviewed search typed",advancedCall.p_query.brand==="TEST"&&advancedCall.p_query.quantity===10&&advancedCall.p_query.attributes.power_w===5);
