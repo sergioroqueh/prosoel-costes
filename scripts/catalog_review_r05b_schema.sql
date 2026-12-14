@@ -135,9 +135,9 @@ begin
  if not found then raise exception 'Observación inexistente' using errcode='P0002'; end if;
  select * into latest from private.catalog_review_events_v1 where source=p_source and observation_id=p_observation_id order by id desc limit 1;
  result_state:=case when not found then 'pending' when latest.fact_revision is distinct from obs.fact_revision or latest.identity_revision is distinct from obs.identity_revision then 'stale' else latest.decision end;
- select coalesce(jsonb_agg(to_jsonb(e) order by e.id desc),'[]'::jsonb) into event_history
+ select coalesce(jsonb_agg(to_jsonb(e)||jsonb_build_object('id',e.id::text,'previous_event_id',e.previous_event_id::text) order by e.id desc),'[]'::jsonb) into event_history
  from (select id,previous_event_id,decision,fact_revision,identity_revision,profile_version,reviewer_id,reviewed_at,evidence from private.catalog_review_events_v1 where source=p_source and observation_id=p_observation_id order by id desc limit 100) e;
- return jsonb_build_object('observation',to_jsonb(obs),'state',result_state,'latest_event_id',coalesce(latest.id,0)::text,'history',event_history,'estimate_ready',false);
+ return jsonb_build_object('observation',to_jsonb(obs),'state',result_state,'latest_event_id',coalesce(latest.id,0)::text,'latestEvent',case when latest.id is null then null else to_jsonb(latest)||jsonb_build_object('id',latest.id::text,'previous_event_id',latest.previous_event_id::text) end,'history',event_history,'estimate_ready',false);
 end $$;
 revoke all on function private.catalog_review_get_v1(text,text) from public,anon,authenticated;
 grant execute on function private.catalog_review_get_v1(text,text) to authenticated;
@@ -159,7 +159,7 @@ begin
  raise exception 'Evidencia modificada: recargar antes de revisar' using errcode='40001'; end if;
  select coalesce(max(id),0) into last_id from private.catalog_review_events_v1 where source=p_source and observation_id=p_observation_id;
  if last_id<>p_expected_event then raise exception 'Otra revisión ya guardada: recargar' using errcode='40001'; end if;
- if p_decision='reviewed' and (not coalesce(obs.source_eligible,false) or obs.observation_date is null or obs.commercial_identity is null) then
+ if p_decision='reviewed' and (not coalesce(obs.source_eligible,false) or obs.observation_date is null or obs.commercial_identity is null or (p_source='offer' and p_evidence->>'unit' is distinct from obs.fact->>'unit')) then
  raise exception 'Fuente no elegible para revisión final' using errcode='22023'; end if;
  insert into private.catalog_review_events_v1(source,observation_id,commercial_identity,fact_revision,identity_revision,previous_event_id,decision,evidence,reviewer_id)
  values(p_source,p_observation_id,obs.commercial_identity,p_fact_revision,p_identity_revision,nullif(last_id,0),p_decision,p_evidence,auth.uid())
