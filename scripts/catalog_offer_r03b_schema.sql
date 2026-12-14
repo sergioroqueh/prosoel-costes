@@ -125,7 +125,7 @@ begin
   union all
   select 'Condiciones',value,ordinality::integer+4 from jsonb_array_elements(terms) with ordinality
  loop
-  if jsonb_typeof(r)<>'array' or jsonb_array_length(r)<>case when sh='Histórico' then 24 else 10 end then raise exception 'Fila % inválida',source_no; end if;
+  if jsonb_typeof(r)<>'array' or jsonb_array_length(r)<>(case when sh='Histórico' then 24 else 10 end) then raise exception 'Fila % inválida',source_no; end if;
   if exists(select 1 from jsonb_array_elements(r) x where jsonb_typeof(x) not in ('string','number','null') or length(x#>>'{}')>4000) then raise exception 'Campo inválido en fila %',source_no; end if;
   if sh='Histórico' then
    k:='price'; brand_name:=upper(btrim(r->>2)); ref:=upper(btrim(r->>3)); u:=btrim(r->>5);
@@ -173,7 +173,7 @@ begin
   linked:=linked+1;
  end loop;
  return jsonb_build_object('batch_id',bid,'existing_batch',false,'new_facts',inserted,'source_rows',linked,'estimate_ready',0);
-end $$;
+end; $;
 revoke all on function private.catalog_offer_import_v1(jsonb) from public,anon,authenticated;
 grant execute on function private.catalog_offer_import_v1(jsonb) to authenticated;
 create function public.catalog_offer_import_v1(p_batch jsonb) returns jsonb
