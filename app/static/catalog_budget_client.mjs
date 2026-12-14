@@ -75,7 +75,7 @@ export function createCatalogClient({client,canOpen}){
   if(!obj(o)||!observationSource(o.source)||!id(o.observation_id)||!hash(o.fact_revision)||!hash(o.identity_revision)||!(detail.eventId==="0"||id(detail.eventId)))throw err("input","Recarga la ficha antes de guardar.");
   // Preserve existing documented evidence. Do not copy source prices or unknown keys.
   const allowed=["manufacturer","manufacturerReference","subcategory","attributes","attributeEvidence","unit","quantityRule","scope","restriction","priceBasis","confirmations","identityEvidence","commercialEvidence"];
-  const prev=detail.latestEvent?.evidence;
+  const prev=detail.state==="stale"?null:detail.latestEvent?.evidence;
   const evidence=Object.fromEntries(allowed.filter(k=>obj(prev)&&Object.hasOwn(prev,k)).map(k=>[k,prev[k]]));
   evidence.notes=notes.trim();
   const d=await call("catalog_review_append_v1",{p_source:o.source,p_observation_id:o.observation_id,p_fact_revision:o.fact_revision,p_identity_revision:o.identity_revision,p_expected_event:detail.eventId,p_decision:decision,p_evidence:evidence});
