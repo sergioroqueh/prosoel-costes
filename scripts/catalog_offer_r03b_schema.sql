@@ -142,7 +142,7 @@ begin
    price:=(r->>10)::numeric;total:=(r->>11)::numeric;printed:=(r->>12)::numeric;calculated:=(r->>13)::numeric;diff:=(r->>14)::numeric;
    if qty<=0 or gross<=0 or price<=0 or disc<0 or disc>=1 or fee<0 or printed<0 or calculated<0
     or abs(price-gross*(1-disc))>0.000001 or abs(total-price-fee)>0.000001
-    or abs(calculated-qty*price)>0.011 or abs(diff-(printed-calculated))>0.011
+    or abs(calculated-qty*price)>0.011 or abs(diff-abs(printed-calculated))>0.011
    then raise exception 'Cálculo incoherente en fila %',source_no; end if;
    fact_data:=jsonb_build_object('provider',provider_name,'brand',brand_name,'reference',ref,'unit',u,'date',dt,'valid_until',expiry,'offer',offer,'description',btrim(r->>4),'quantity',trim_scale(qty),'gross',trim_scale(gross),'discount',trim_scale(disc),'raee',trim_scale(fee),'net',trim_scale(price),'printed',trim_scale(printed),'condition',cond);
    identity_hash:=encode(sha256(convert_to(jsonb_build_array(provider_name,brand_name,ref,u)::text,'UTF8')),'hex');
