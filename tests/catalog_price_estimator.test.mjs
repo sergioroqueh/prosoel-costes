@@ -2,7 +2,7 @@ import * as api from '../app/static/catalog_price_estimator.mjs';
 function runChecks(api){
  const q={subcategory:"downlight",attributes:{power_w:5,lumens:450,cct_k:4000,ip:"44",mounting:"EMPOTRADO"},asOf:"2026-12-14",quantity:20,unit:"ud",purchaseMaxAgeDays:365};
  function row(over={}){
-  const r={source:"purchase",scope:"supply_only",restricted:false,identityConfirmed:true,manufacturer:"TEST A",manufacturerReference:"0001",commercialIdentity:"c1",observationId:"o1",revision:"r1",supplier:"TEST SUPPLIER",provenance:{document:"synthetic",locator:"row 1"},profileState:"candidate",subcategory:q.subcategory,attributes:{...q.attributes},unit:"ud",currency:"EUR",priceBasis:"net_ex_vat_ex_raee",net:10,raee:0.2,date:"2026-12-10",validUntil:null,quantityRule:{confirmed:true,kind:"unrestricted",evidence:"synthetic reviewed"},...over};
+  const r={source:"purchase",sourceEligible:true,scope:"supply_only",restricted:false,identityConfirmed:true,manufacturer:"TEST A",manufacturerReference:"0001",commercialIdentity:"c1",observationId:"o1",revision:"r1",supplier:"TEST SUPPLIER",provenance:{document:"synthetic",locator:"row 1"},profileState:"candidate",subcategory:q.subcategory,attributes:{...q.attributes},unit:"ud",currency:"EUR",priceBasis:"net_ex_vat_ex_raee",net:10,raee:0.2,date:"2026-12-10",validUntil:null,quantityRule:{confirmed:true,kind:"unrestricted",evidence:"synthetic reviewed"},...over};
   r.attributeEvidence=Object.fromEntries(Object.entries(r.attributes).map(([k,value])=>[k,{value,reviewed:true,document:"synthetic spec",locator:"section 1"}]));
   r.review={status:"approved",observationId:r.observationId,revision:r.revision,reviewedBy:"synthetic reviewer",reviewedOn:"2026-12-14",technical:true,unit:true,commercial:true,comparability:true,...over.review};
   return r;
@@ -55,7 +55,11 @@ function runChecks(api){
  check("wrong currency rejected",()=>e([row({currency:"USD"})]).purchase.sample===0);
  check("gross price excluded",()=>e([row({priceBasis:"gross"})]).purchase.sample===0);
  check("missing provenance excluded",()=>e([row({provenance:{}})]).purchase.sample===0);
- check("unorderable row blocks source",()=>{const r=e([row(),other({date:"invalid"}),offer()]);return r.purchase.sample===0&&r.offer.sample===1});
+ check("undated known identity does not block unrelated purchase",()=>{const r=e([row(),other({date:"invalid"}),offer()]);return r.purchase.sample===1&&r.offer.sample===1});
+ check("undated sibling blocks its own identity",()=>{const r=e([row(),row({date:null,observationId:"undated"}),other()]);return r.purchase.sample===1&&r.purchase.net.min===20&&r.excluded.identity_incomplete===1});
+ check("unknown commercial identity blocks source",()=>{const r=e([row(),other({commercialIdentity:null,date:"invalid"}),offer()]);return r.purchase.sample===0&&r.offer.sample===1});
+ check("explicit ineligible latest row blocks fallback",()=>e([row({date:"2026-12-01"}),row({date:"2026-12-11",sourceEligible:false})]).purchase.sample===0);
+ check("unknown source eligibility fails closed",()=>e([row({sourceEligible:undefined})]).purchase.sample===0);
  check("review after cutoff excluded",()=>e([row({review:{reviewedOn:"2026-12-15"}})]).purchase.sample===0);
  check("no manufacturer substitution approval",()=>api.fieldsFor("magnetotermico").includes("breaking_standard")&&api.fieldsFor("energia").includes("cpr_class"));
  return checks;
