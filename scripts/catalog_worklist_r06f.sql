@@ -218,13 +218,13 @@ begin
   select c.source,c.id,max(o.observation_date) filter(where o.observation_date<=today) latest,bool_or(o.observation_date is null) undated
   from scope c left join obs o on o.source=c.obs_source and o.commercial_identity=c.ident group by c.source,c.id
  ), ranked as (
-  select c.*,d.latest,d.undated,o.observation_id,o.source_eligible,o.fact_revision,o.identity_revision,
+  select c.*,d.latest,d.undated,o.observation_id,o.source_eligible,o.fact_revision,o.identity_revision,o.fact->>'valid_until' valid_until,
   count(o.observation_id) over(partition by c.source,c.id) same_day,
   row_number() over(partition by c.source,c.id order by o.observation_id collate "C") rn
   from scope c join dates d using(source,id) left join obs o on o.source=c.obs_source and o.commercial_identity=c.ident and o.observation_date=d.latest
  ), states as (
   select x.*,r.id review_id,
-  case when x.browse_value is null or x.undated or x.same_day<>1 or x.source_eligible is distinct from true then 'blocked'
+  case when x.browse_value is null or x.undated or x.same_day<>1 or x.source_eligible is distinct from true or (x.obs_source='offer' and (x.valid_until is null or x.valid_until::date<today)) then 'blocked'
    when r.id is not null and (r.fact_revision is distinct from x.fact_revision or r.identity_revision is distinct from x.identity_revision) then 'stale'
    when r.decision='reviewed' and private.catalog_review_evidence_shape_v1(r.evidence,'reviewed') then 'reviewed'
    when r.decision in ('rejected','conflict') then 'closed'
