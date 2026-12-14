@@ -1,0 +1,51 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>R06F synthetic queue and offer intake</title><link rel="stylesheet" href="../app/static/styles.css"><link rel="stylesheet" href="../app/static/catalog_budget_preview.css"></head><body><main id="mount" class="catalog-workspace lga-workspace hidden"></main><pre id="result">RUNNING</pre>
+<script type="module">
+import {initBudgetCatalogLive} from "../app/static/catalog_budget_live.mjs";
+import {fieldsFor} from "../app/static/catalog_price_estimator.mjs";
+const mount=document.querySelector("#mount"),result=document.querySelector("#result"),q=id=>document.getElementById(id);
+let n=0,calls=[],preflightStatus="new_batch",imports=0,allowed=true;
+const check=(name,ok)=>{if(!ok)throw Error(name);n++;};
+const wait=async test=>{for(let i=0;i<100;i++){if(test())return;await new Promise(r=>setTimeout(r,10));}throw Error("Timeout");};
+const hash="a".repeat(64),other="b".repeat(64);
+const payload={provider:"ON-ELEC",filename:"synthetic.xlsx",sha256:hash,pdf_sha256:other,history:[["Iluminación","Downlights","TEST","0001","DOWNLIGHT LED 5W 450LM 4000K IP44 EMPOTRADO","ud",1,10,0.2,0.3,8,8.3,7.98,8,0.02,"2026-12-13","2027-01-13","Actual","O1","1",null,"Sí",null,"synthetic.pdf"]],conditions:[["TEST",null,"Mecanismos",0.5,"Dto.","Consultar","2026-12-13",null,"O1","1"]],control:[["O1","2026-12-13","TEST","1","1/1",1,1,"2027-01-13",null,null,null,null,"Cuadra",null]]};
+const candidate={source:"compra",id:"1",subcategory:"downlight",profile_state:"perfil_minimo_completo",browse_value:5,estimate_ready:false};
+const work={...candidate,priority:"first",observation_id:"1",observation_date:"2026-12-13",suggested_attributes:{power_w:5,lumens:450,cct_k:4000,ip:"IP44",mounting:"EMPOTRADO"}};
+const obs={source:"purchase",observation_id:"1",observation_date:"2026-12-13",source_eligible:true,fact_revision:hash,identity_revision:other,fact:{description_original:"TEST",net:10,source_file:"synthetic.xlsx",source_row:5}};
+const client={rpc:async(name,args)=>{
+ calls.push(name);
+ const d={estimate_ready:false};
+ if(name==="catalog_navigation_options_v1")return {data:{...d,items:[{browse_value:5,candidate_count:1}],truncated:false}};
+ if(name==="catalog_candidates_page_v1")return {data:{...d,items:[{...candidate,subcategory:args.p_subcategory}],next_cursor:null}};
+ if(name==="catalog_worklist_v1")return {data:{...d,counts:{first:1,complete:0,stale:0,reviewed:0,blocked:0,closed:0},groups:[{source:"compra",browse_value:5,priority:"first",candidate_count:1}],groups_truncated:false,items:[work],next_cursor:null}};
+ if(name==="catalog_review_get_v1")return {data:{...d,observation:obs,state:"pending",latest_event_id:"0",latestEvent:null,history:[]}};
+ if(name==="catalog_onelec_preflight_v1")return {data:{...d,status:preflightStatus,payload_revision:hash,history_rows:1,condition_rows:1,control_rows:1}};
+ if(name==="catalog_onelec_import_v1"){imports++;if(args.p_payload_revision!==hash)throw Error("bad hash");return {data:{...d,batch_id:"2",existing_batch:false,new_facts:2,source_rows:2}};}
+ throw Error("Unexpected RPC");
+}};
+const app=initBudgetCatalogLive({container:mount,client,canOpen:()=>allowed,fieldsFor});
+function selectFile(p){const dt=new DataTransfer();dt.items.add(new File([JSON.stringify(p)],"synthetic.json",{type:"application/json"}));q("onelecFile").files=dt.files;q("onelecFile").dispatchEvent(new Event("change"));}
+try{
+ app.open();await wait(()=>q("liveRows")?.children.length===1);
+ q("liveWorkLoad").click();await wait(()=>q("liveWorkItems")?.querySelector("button"));
+ check("grouped counts",q("liveWorkSummary").textContent.includes("Perfil mínimo detectado: 1")&&q("liveWorkSummary").textContent.includes("Compra · 5"));
+ q("liveWorkItems").querySelector("button").click();await wait(()=>q("doc-power_w"));
+ const copy=[...q("liveDetail").querySelectorAll("button")].find(b=>b.textContent.includes("Copiar sugerencias"));
+ check("suggestions not auto-filled",q("doc-power_w").value===""&&!!copy);
+ q("doc-power_w").value="7";copy.click();
+ check("only empty fields copied",q("doc-power_w").value==="7"&&q("doc-lumens").value==="450");
+ check("no source or confirmation invented",q("doc-lumens-document").value===""&&!q("docConfirm-technical").checked);
+ const before=calls.length;selectFile(payload);await wait(()=>!q("onelecCheck").disabled);
+ check("file validated locally",calls.length===before&&q("onelecStatus").textContent.includes("Validado localmente"));
+ preflightStatus="existing_batch";q("onelecCheck").click();await wait(()=>q("onelecStatus").textContent.includes("ya está en el banco"));
+ check("duplicate blocked",q("onelecCommit").disabled&&imports===0);
+ preflightStatus="hash_conflict";q("onelecCheck").click();await wait(()=>q("onelecStatus").textContent.includes("Conflicto"));
+ check("conflict blocked",q("onelecCommit").disabled&&imports===0);
+ preflightStatus="new_batch";q("onelecCheck").click();await wait(()=>!q("onelecCommit").disabled);
+ q("onelecCommit").click();check("explicit confirmation required",imports===0);
+ q("onelecConfirm").checked=true;q("onelecCommit").click();await wait(()=>q("onelecStatus").textContent.includes("Lote registrado"));
+ check("import refresh",imports===1&&q("onelecStatus").textContent.includes("2 hechos nuevos")&&q("onelecFile").value===""&&q("onelecCommit").disabled);
+ check("ranges still blank",Array.from(mount.querySelectorAll(".catalog-summary b")).every(x=>x.textContent==="— €"));
+ app.close();check("logout clears private UI",mount.childElementCount===0);
+ result.textContent="CATALOG_R06F_BROWSER_PASS "+n;document.body.dataset.catalogResult="pass";
+}catch(e){result.textContent="CATALOG_R06F_BROWSER_FAIL "+e.message;document.body.dataset.catalogResult="fail";}
+</script></body></html>
