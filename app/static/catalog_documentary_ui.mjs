@@ -46,6 +46,9 @@ export function mountDocumentaryEditor(parent,{detail,subcategory,fields,labels}
  const titles={technical:"Características verificadas",unit:"Unidad y envase verificados",commercial:"Condiciones comerciales, alcance y restricciones verificados",comparability:"Comparabilidad técnica revisada para esta categoría"};
  const flags={};
  for(const k of confirmations){const label=make("label"),cb=make("input");cb.type="checkbox";cb.id="docConfirm-"+k;cb.checked=old.confirmations?.[k]===true;label.className="catalog-check";label.append(cb,make("span",titles[k]));checks.append(label);flags[k]=cb;}
+ // A change in the documented inputs requires explicit re-confirmation.
+ panel.addEventListener("input",e=>{if(!Object.values(flags).includes(e.target))for(const cb of Object.values(flags))cb.checked=false;});
+ panel.addEventListener("change",e=>{if(!Object.values(flags).includes(e.target))for(const cb of Object.values(flags))cb.checked=false;});
  parent.append(panel);
  return {read:notes=>({subcategory,manufacturer:manufacturer.value,manufacturerReference:manufacturerReference.value,unit:unit.value,scope:scope.value,restriction:restriction.value,priceBasis:basis.value,identityEvidence:readRef(identity),commercialEvidence:readRef(commercial),fields:Object.fromEntries(Object.entries(controls).map(([k,r])=>[k,{value:r.value.value,document:r.document.value,locator:r.locator.value}])),quantityRule:{kind:kind.value,exact:exact.value,min:min.value,max:max.value,evidence:qtyEvidence.value},confirmations:Object.fromEntries(Object.entries(flags).map(([k,v])=>[k,v.checked])),notes})};
 }
