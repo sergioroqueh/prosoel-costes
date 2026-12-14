@@ -139,5 +139,29 @@ export function createCatalogClient({client,canOpen}){
   if(!["preview_only","no_evidence"].includes(d.status)||d.policy_version!=="R06E-v1"||d.scope!=="classified_candidate_universe_current_snapshot"||d.as_of!==q.asOf||!validSummary(d.purchase)||!validSummary(d.offer)||d.status!==(d.purchase.sample+d.offer.sample>0?"preview_only":"no_evidence"))throw err("contract","Rango no válido. No se utilizará.");
   return {status:d.status,purchase:d.purchase,offer:d.offer,asOf:d.as_of,estimateReady:false};
  }
- return {open,close,invalidate,options,candidates,observations,detail,saveDraft,saveEvidence,approvalStatus,appendApproval,rangePreview};
+ const priorities=["first","complete","stale","reviewed","blocked","closed"];
+ async function worklist(category,src=null,priority="pending",cursor=null){
+  if(!fieldsFor(category)||src!==null&&!source(src)||!["pending","all",...priorities].includes(priority)||cursor!==null&&(!obj(cursor)||!candidateId(cursor.source,cursor.id)))throw err("input","Filtro de revisión inválido.");
+  const d=await call("catalog_worklist_v1",{p_subcategory:category,p_source:src,p_priority:priority,p_after_source:cursor?.source??null,p_after_id:cursor?.id??null,p_limit:30});
+  if(!obj(d.counts)||priorities.some(k=>!count(d.counts[k]))||typeof d.groups_truncated!=="boolean")throw err("contract","Resumen de revisión inválido.");
+  checkPage({items:d.groups},x=>obj(x)&&source(x.source)&&priorities.includes(x.priority)&&(x.browse_value===null||value(x.browse_value))&&count(x.candidate_count)&&x.candidate_count>0,500);
+  checkPage(d,x=>obj(x)&&candidateId(x.source,x.id)&&x.subcategory===category&&(src===null||x.source===src)&&priorities.includes(x.priority)&&(priority==="all"||priority==="pending"&&["first","complete","stale"].includes(x.priority)||priority===x.priority)&&(x.browse_value===null||value(x.browse_value))&&(x.priority==="blocked"?x.observation_id===null:id(x.observation_id))&&obj(x.suggested_attributes)&&x.estimate_ready===false,30);
+  const items=d.items.map(x=>({source:x.source,id:x.id,subcategory:x.subcategory,parameter:x.browse_value,state:x.profile_state,priority:x.priority,observationId:x.observation_id,date:x.observation_date,suggestions:Object.fromEntries(Object.entries(x.suggested_attributes).filter(([k,v])=>fieldsFor(category).includes(k)&&value(v)))}));
+  if(new Set(items.map(x=>JSON.stringify([x.source,x.id]))).size!==items.length)throw err("contract","Candidatos duplicados.");
+  const next=d.next_cursor;
+  if(next!==null&&(!obj(next)||!items.length||next.source!==items.at(-1).source||next.id!==items.at(-1).id))throw err("contract","Cursor inválido.");
+  return {counts:d.counts,groups:d.groups,groupsTruncated:d.groups_truncated,items,next,estimateReady:false};
+ }
+ async function onelecPreflight(payload){
+  const d=await call("catalog_onelec_preflight_v1",{p_batch:payload});
+  if(!["new_batch","existing_batch","hash_conflict"].includes(d.status)||!hash(d.payload_revision)||d.history_rows!==payload.history.length||d.condition_rows!==payload.conditions.length||d.control_rows!==payload.control.length)throw err("contract","Comprobación de lote inválida.");
+  return {status:d.status,revision:d.payload_revision,estimateReady:false};
+ }
+ async function onelecImport(payload,preflight){
+  if(!obj(preflight)||preflight.status!=="new_batch"||!hash(preflight.revision))throw err("input","Comprueba primero el nuevo lote.");
+  const d=await call("catalog_onelec_import_v1",{p_batch:payload,p_payload_revision:preflight.revision});
+  if(!id(d.batch_id)||typeof d.existing_batch!=="boolean"||!count(d.new_facts)||!count(d.source_rows)||d.new_facts>d.source_rows||d.existing_batch&&(d.new_facts!==0||d.source_rows!==0)||!d.existing_batch&&d.source_rows!==payload.history.length+payload.conditions.length)throw err("contract","Importación no confirmada; verifica el lote antes de repetir.");
+  return {batchId:d.batch_id,existing:d.existing_batch,newFacts:d.new_facts,sourceRows:d.source_rows,estimateReady:false};
+ }
+ return {open,close,invalidate,options,candidates,observations,detail,saveDraft,saveEvidence,approvalStatus,appendApproval,rangePreview,worklist,onelecPreflight,onelecImport};
 }
