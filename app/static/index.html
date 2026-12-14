@@ -10,6 +10,7 @@
   <link rel="icon" type="image/svg+xml" sizes="any" href="./assets/prosoel-mark.svg?v=20261009-v17">
   <link rel="stylesheet" href="./styles.css?v=20261209-unify-ui1">
   <link rel="stylesheet" href="./lga.css?v=20261117-layout-v2">
+  <link rel="stylesheet" href="./catalog_budget_preview.css?v=20261214-r06a">
   <link rel="stylesheet" href="./rebt.css?v=20261117-r6">
 </head>
 <body>
@@ -111,6 +112,7 @@
           <button type="button" class="workspace-tool-option" id="reviewTab"
                   aria-pressed="false" aria-controls="reviewWorkspace">Normalización</button>
           <button type="button" class="workspace-tool-option hidden" id="lgaTab" aria-pressed="false" aria-controls="lgaWorkspace">Cálculo LGA / DI</button>
+          <button type="button" class="workspace-tool-option hidden" id="catalogBudgetTab" aria-pressed="false" aria-controls="catalogBudgetWorkspace">Catálogo para presupuestar (demo)</button>
           <button type="button" class="workspace-tool-option hidden" id="unifilarTab" aria-pressed="false" aria-controls="unifilarWorkspace">Circuitos y unifilares</button>
           <button type="button" class="workspace-tool-option hidden" id="rebtTab" aria-pressed="false" aria-controls="rebtWorkspace">Aprende REBT</button>
         </div>
@@ -451,6 +453,7 @@
       </section>
 
       <section id="lgaWorkspace" class="lga-workspace hidden" role="region" aria-labelledby="lgaTab"></section>
+      <section id="catalogBudgetWorkspace" class="lga-workspace catalog-workspace hidden" role="region" aria-labelledby="catalogBudgetTab"></section>
       <section id="unifilarWorkspace" class="lga-workspace hidden" role="region" aria-labelledby="unifilarTab"></section>
       <section id="rebtWorkspace" class="rebt-workspace hidden" role="region" aria-labelledby="rebtTab"></section>
 
@@ -591,6 +594,6 @@
     </button>
   </template>
 
-  <script type="module" src="./app.js?v=20261211-unifilares-r1"></script>
+  <script type="module" src="./app.js?v=20261214-catalog-r06a"></script>
 </body>
 </html>
