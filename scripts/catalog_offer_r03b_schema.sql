@@ -173,7 +173,7 @@ begin
   linked:=linked+1;
  end loop;
  return jsonb_build_object('batch_id',bid,'existing_batch',false,'new_facts',inserted,'source_rows',linked,'estimate_ready',0);
-end; $;
+end; $$;
 revoke all on function private.catalog_offer_import_v1(jsonb) from public,anon,authenticated;
 grant execute on function private.catalog_offer_import_v1(jsonb) to authenticated;
 create function public.catalog_offer_import_v1(p_batch jsonb) returns jsonb
