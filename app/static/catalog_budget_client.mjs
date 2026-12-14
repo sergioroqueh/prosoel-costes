@@ -1,5 +1,6 @@
 // R06B: fail-closed RPC client. Session gate is visual only; all authorization is enforced by server RPCs.
 import {buildReviewEvidence,buildAdvancedQuery} from "./catalog_documentary_review.mjs";
+import {fieldsFor} from "./catalog_price_estimator.mjs";
 export function createCatalogClient({client,canOpen}){
  let epoch=0,active=false;
  const obj=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
@@ -24,6 +25,7 @@ export function createCatalogClient({client,canOpen}){
   if(response?.error){
    const code=response.error.code;
    if(code==="42501"||code==="PGRST301"){close();throw err("denied","Acceso al catálogo no autorizado.");}
+   if(code==="55000")throw err("hold","Aprobaciones desactivadas por el servidor.");
    if(code==="40001")throw err("conflict","La evidencia ha cambiado. Recarga la ficha antes de guardar.");
    if(code==="PGRST202"||code==="42883")throw err("not_installed","El catálogo privado todavía no está habilitado.");
    throw err("rpc","No se pudo completar la operación. No se ha confirmado ningún cambio.");
@@ -98,5 +100,44 @@ export function createCatalogClient({client,canOpen}){
   if(!id(d.event_id)||d.decision!==decision)throw err("contract","No se ha podido confirmar la revisión.");
   return {eventId:d.event_id,decision:d.decision,estimateReady:false};
  }
- return {open,close,invalidate,options,candidates,observations,detail,saveDraft,saveEvidence};
+ const eventId=x=>x==="0"||id(x);
+ const bounded=(x,n)=>typeof x==="string"&&x.trim().length>0&&x.trim().length<=n;
+ async function approvalStatus(detail){
+  const o=detail?.observation;
+  if(!obj(o)||!observationSource(o.source)||!id(o.observation_id)||!hash(o.fact_revision)||!hash(o.identity_revision)||!eventId(detail.eventId))throw err("input","Recarga la ficha antes de consultar la aprobación.");
+  const d=await call("catalog_approval_get_v1",{p_source:o.source,p_id:o.observation_id});
+  if(!["pending","stale","approved","revoked"].includes(d.state)||!eventId(d.latest_approval_id)||!eventId(d.review_event_id)||!hash(d.fact_revision)||!hash(d.identity_revision)||typeof d.approval_writes_enabled!=="boolean"||typeof d.ranges_enabled!=="boolean"||d.ranges_enabled&&!d.approval_writes_enabled||!(d.last_decision===null||obj(d.last_decision)&&["approved","revoked"].includes(d.last_decision.decision)))throw err("contract","Estado de aprobación no válido.");
+  if(d.fact_revision!==o.fact_revision||d.identity_revision!==o.identity_revision||d.review_event_id!==detail.eventId)throw err("conflict","La ficha ha cambiado. Recarga antes de decidir.");
+  return d;
+ }
+ async function appendApproval(detail,state,input){
+  const o=detail?.observation;
+  if(!obj(o)||!observationSource(o.source)||!id(o.observation_id)||!hash(o.fact_revision)||!hash(o.identity_revision)||!id(detail.eventId)||!obj(state)||!eventId(state.latest_approval_id)||state.review_event_id!==detail.eventId||state.fact_revision!==o.fact_revision||state.identity_revision!==o.identity_revision)throw err("input","Recarga la revisión y aprobación.");
+  if(!obj(input)||!["approved","revoked"].includes(input.decision)||!bounded(input.document,500)||!bounded(input.locator,500)||!bounded(input.reason,2000))throw err("input","Documento, localizador y motivo son obligatorios.");
+  if(input.decision==="approved"&&(state.approval_writes_enabled!==true||detail.state!=="reviewed"))throw err("hold","Aprobación bloqueada hasta revisión completa y autorización del servidor.");
+  if(input.decision==="revoked"&&state.last_decision?.decision!=="approved")throw err("input","No existe aprobación que revocar.");
+  const d=await call("catalog_approval_append_v1",{p_source:o.source,p_id:o.observation_id,p_fact_revision:o.fact_revision,p_identity_revision:o.identity_revision,p_review_event:detail.eventId,p_expected_approval:state.latest_approval_id,p_decision:input.decision,p_document:input.document.trim(),p_locator:input.locator.trim(),p_reason:input.reason.trim()});
+  if(!id(d.approval_id)||d.decision!==input.decision)throw err("contract","Decisión no confirmada.");
+  return {approvalId:d.approval_id,decision:d.decision,estimateReady:false};
+ }
+ const count=x=>Number.isSafeInteger(x)&&x>=0;
+ const stats=(x,expected)=>x===null?expected===0:obj(x)&&count(x.count)&&x.count===expected&&expected>0&&[x.min,x.median,x.max].every(n=>typeof n==="number"&&Number.isFinite(n)&&n>=0)&&x.min<=x.median&&x.median<=x.max;
+ function validSummary(s){
+  if(!obj(s)||!count(s.sample)||!count(s.scope_count)||s.sample>s.scope_count||s.not_included!==s.scope_count-s.sample||!count(s.known_collision_held)||s.known_collision_held>s.not_included||s.status!==(s.sample===0?"no_evidence":s.sample===1?"single_price":"range")||!count(s.raee_unknown)||s.raee_unknown>s.sample)return false;
+  if(!stats(s.net,s.sample)||!stats(s.raee,s.sample-s.raee_unknown)||!stats(s.net_plus_raee,s.raee_unknown===0?s.sample:0))return false;
+  if(s.net&&s.net.min<=0)return false;
+  if(!Array.isArray(s.by_brand)||s.by_brand.length>s.sample||!Array.isArray(s.trace)||s.trace.length!==Math.min(s.sample,100)||s.trace_truncated!==(s.sample>100))return false;
+  if(s.by_brand.some(b=>!obj(b)||!bounded(b.brand,200)||!count(b.sample)||b.sample<1||!count(b.raee_unknown)||b.raee_unknown>b.sample||!stats(b.net,b.sample)||!stats(b.raee,b.sample-b.raee_unknown)||!stats(b.net_plus_raee,b.raee_unknown===0?b.sample:0))||s.by_brand.reduce((n,b)=>n+b.sample,0)!==s.sample)return false;
+  if(s.trace.some(t=>!obj(t)||!id(t.observation_id)||!id(t.approval_id)||!id(t.review_event_id)||!text(t.date))||new Set(s.trace.map(t=>t.observation_id)).size!==s.trace.length)return false;
+  return true;
+ }
+ async function rangePreview(category,input){
+  const q=buildAdvancedQuery(category,input);
+  if(!q.unit||q.quantity===null||q.ageDays===null||!fieldsFor(category).every(k=>Object.hasOwn(q.attributes,k)))throw err("input","Completa unidad, cantidad, antigüedad y todos los atributos para consultar rangos.");
+  const d=await call("catalog_range_preview_v1",{p_subcategory:category,p_query:q});
+  if(d.status==="hold_disabled"&&d.purchase===null&&d.offer===null)return {status:d.status,estimateReady:false};
+  if(!["preview_only","no_evidence"].includes(d.status)||d.policy_version!=="R06E-v1"||d.scope!=="classified_candidate_universe_current_snapshot"||d.as_of!==q.asOf||!validSummary(d.purchase)||!validSummary(d.offer)||d.status!==(d.purchase.sample+d.offer.sample>0?"preview_only":"no_evidence"))throw err("contract","Rango no válido. No se utilizará.");
+  return {status:d.status,purchase:d.purchase,offer:d.offer,asOf:d.as_of,estimateReady:false};
+ }
+ return {open,close,invalidate,options,candidates,observations,detail,saveDraft,saveEvidence,approvalStatus,appendApproval,rangePreview};
 }
