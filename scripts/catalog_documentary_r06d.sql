@@ -104,7 +104,7 @@ begin
   if (term->>'min')::numeric<=0 or (term->>'max')::numeric<(term->>'min')::numeric then return false; end if;
  end if;
  return private.catalog_review_complete_v1(p_evidence);
-end $;
+end $$;
 
 -- Filtered discovery of current reviewed evidence, not an estimation snapshot.
 -- No price, brand or other commercial facts returned in list rows.
