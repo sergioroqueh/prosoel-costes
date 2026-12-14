@@ -10,7 +10,7 @@ import { latestPricedPurchase, sortPurchasesNewestFirst } from "./purchase_order
 import { initUnifyReferences } from "./unify_references.js?v=20261209-unify-v2-ui1";
 
 import { initUnifilar } from "./unifilar.js?v=20261211-r1";
-import { initBudgetCatalog } from "./catalog_budget_preview.mjs?v=20261214-r06a";
+import { initBudgetCatalogLive } from "./catalog_budget_live.mjs?v=20261214-r06b";
 import { fieldsFor as catalogFieldsFor } from "./catalog_price_estimator.mjs";
 import { initLga } from "./lga.js?v=20261202-fuse-auto-v1";
 import { initRebt } from "./rebt.js?v=20261117-r6";
@@ -2976,7 +2976,7 @@ const orderLookup = initOrderLookup({
 
 const tracking = initTracking({client:supabase,escapeHtml,canManageSources:()=>trackingAllowed&&currentUserRole==="admin"});
 
-const catalogBudget = initBudgetCatalog({container:catalogBudgetWorkspace,canOpen:()=>isSergioAdmin,fieldsFor:catalogFieldsFor});
+const catalogBudget = initBudgetCatalogLive({container:catalogBudgetWorkspace,client:supabase,canOpen:()=>isSergioAdmin,fieldsFor:catalogFieldsFor});
 const unifilar = initUnifilar({container:unifilarWorkspace,canOpen:()=>isSergioAdmin});
 const lga = initLga({container:lgaWorkspace,canOpen:()=>isSergioAdmin});
 const rebt = initRebt({container:rebtWorkspace,teaser:rebtDailyTeaser,client:supabase,canOpen:()=>isSergioAdmin,onNavigate:()=>activateWorkspace("rebt")});
