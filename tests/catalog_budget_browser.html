@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Catalog browser smoke test — synthetic only</title>
+<link rel="stylesheet" href="../app/static/styles.css">
+<link rel="stylesheet" href="../app/static/lga.css">
+<link rel="stylesheet" href="../app/static/catalog_budget_preview.css"></head>
+<body><main id="mount" class="catalog-workspace lga-workspace hidden"></main><pre id="result">RUNNING</pre>
+<script type="module">
+import {initBudgetCatalog} from "../app/static/catalog_budget_preview.mjs";
+import {fieldsFor} from "../app/static/catalog_price_estimator.mjs";
+const mount=document.querySelector("#mount"),result=document.querySelector("#result");
+let permitted=false,count=0;
+function check(name,pass){if(!pass)throw Error(name);count++;}
+const q=id=>document.getElementById(id);
+function choose(id,value){const n=q(id);n.value=value;n.dispatchEvent(new Event(id==="catSub"?"change":"input",{bubbles:true}));}
+try {
+ const app=initBudgetCatalog({container:mount,canOpen:()=>permitted,fieldsFor});
+ check("unauthorized hidden",app.open()===false&&mount.childElementCount===0&&mount.classList.contains("hidden"));
+ permitted=true;
+ check("authorized preview opens",app.open()===true&&!mount.classList.contains("hidden"));
+ check("visible demo notice",mount.querySelector(".catalog-notice").textContent.includes("Demostración sin datos comerciales"));
+ check("no price",mount.querySelectorAll(".catalog-summary b").length===2&&[...mount.querySelectorAll(".catalog-summary b")].every(x=>x.textContent==="— €"));
+ choose("catParam","5");
+ check("5 W source separation",q("catRows").children.length===2&&q("catBuyCount").textContent==="1 ejemplos"&&q("catOfferCount").textContent==="1 ejemplos");
+ choose("catQty","21");
+ check("quantity condition",q("catRows").children.length===1&&q("catOfferCount").textContent==="0 ejemplos");
+ choose("catQty","10");
+ choose("catDate","2027-01-01");
+ check("expired offer",q("catRows").children.length===1);
+ choose("catDate","2026-12-14");
+ choose("catBrand","Marca de prueba B");
+ check("brand filter",q("catRows").children.length===1&&q("catBuyCount").textContent==="0 ejemplos");
+ choose("catBrand","");
+ choose("catUnit","kg");
+ check("empty state",q("catRows").children.length===0&&!q("catEmpty").classList.contains("hidden"));
+ choose("catUnit","");
+ q("catRows").querySelector("button").click();
+ check("review opens",!q("catReview").classList.contains("hidden")&&q("catChecklist").querySelectorAll("input").length===8);
+ for(const cb of q("catChecklist").querySelectorAll("input")){cb.checked=true;cb.dispatchEvent(new Event("change"));}
+ check("review cannot persist",q("catReviewProgress").textContent.startsWith("8/8")&&q("catReview").querySelector("button:disabled"));
+ q("catReviewClose").click();
+ check("review closes",q("catReview").classList.contains("hidden"));
+ [...q("catFamilies").querySelectorAll("button")].find(b=>b.textContent==="Cableado").click();
+ check("family changes",q("catSub").value==="energia"&&q("catParam").querySelector('option[value="3G2.5"]'));
+ choose("catParam","3G2.5");
+ check("cable parameter exact",q("catRows").children.length===2);
+ app.close();
+ check("close clears state",mount.childElementCount===0&&mount.classList.contains("hidden"));
+ permitted=true;app.open();permitted=false;
+ q("catQty").dispatchEvent(new Event("input"));
+ check("revoked UI clears on interaction",mount.childElementCount===0&&mount.classList.contains("hidden"));
+ result.textContent="CATALOG_BROWSER_PASS "+count;
+ document.body.dataset.catalogResult="pass";
+} catch(e) {result.textContent="CATALOG_BROWSER_FAIL "+e.message;document.body.dataset.catalogResult="fail";}
+</script></body></html>
