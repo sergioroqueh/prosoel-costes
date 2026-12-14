@@ -12,7 +12,7 @@ function field(parent,id,label,initial="",opts=null){
 const choices=(values)=>[["","Sin confirmar"],...values.map(v=>[v,v])];
 const refFields=(parent,prefix,label,value)=>{const box=make("fieldset"),legend=make("legend",label);box.append(legend);parent.append(box);return {document:field(box,prefix+"Doc","Documento",value?.document),locator:field(box,prefix+"Loc","Página / fila / apartado",value?.locator)};};
 const readRef=r=>({document:r.document.value,locator:r.locator.value});
-export function mountDocumentaryEditor(parent,{detail,subcategory,fields,labels}){
+export function mountDocumentaryEditor(parent,{detail,subcategory,fields,labels,suggestions={}}){
  const old=detail.state==="stale"||detail.latestEvent?.evidence?.subcategory!==subcategory?{}:detail.latestEvent?.evidence||{};
  const panel=make("details");panel.className="catalog-details catalog-doc-editor";
  panel.append(make("summary","Ficha técnica y comercial documentada"));
@@ -35,6 +35,13 @@ export function mountDocumentaryEditor(parent,{detail,subcategory,fields,labels}
   controls[k]={value:field(block,"doc-"+k,"Valor",old.attributes?.[k]),document:field(block,"doc-"+k+"-document","Documento",old.attributeEvidence?.[k]?.document),locator:field(block,"doc-"+k+"-locator","Localizador",old.attributeEvidence?.[k]?.locator)};
   if(numericField(k))controls[k].value.inputMode="decimal";
   table.append(block);
+ }
+ const suggested=Object.entries(suggestions).filter(([k,v])=>Object.hasOwn(controls,k)&&(typeof v==="string"||typeof v==="number"));
+ if(suggested.length){
+  const copy=make("button","Copiar sugerencias a campos vacíos");copy.type="button";copy.className="secondary-button";
+  const hint=make("p","Sugerencias automáticas de descripciones: "+suggested.map(([k,v])=>(labels[k]||k)+": "+v).join(" · ")+". No son evidencia verificada.");
+  copy.addEventListener("click",()=>{for(const [k,v] of suggested){const node=controls[k].value;if(!node.value){node.value=String(v);node.dispatchEvent(new Event("input",{bubbles:true}));}}});
+  tech.append(hint,copy);
  }
  const quantity=make("fieldset");quantity.append(make("legend","Condiciones de cantidad"));panel.append(quantity);
  const kind=field(quantity,"docQuantityKind","Tipo de condición",old.quantityRule?.kind,[["","Sin confirmar"],["exact","Cantidad exacta"],["range","Intervalo documentado"],["unrestricted","Sin mínimo ni límite documentados"]]);
