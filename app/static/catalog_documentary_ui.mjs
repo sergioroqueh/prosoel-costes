@@ -53,7 +53,7 @@ export function mountDocumentaryEditor(parent,{detail,subcategory,fields,labels}
  return {read:notes=>({subcategory,manufacturer:manufacturer.value,manufacturerReference:manufacturerReference.value,unit:unit.value,scope:scope.value,restriction:restriction.value,priceBasis:basis.value,identityEvidence:readRef(identity),commercialEvidence:readRef(commercial),fields:Object.fromEntries(Object.entries(controls).map(([k,r])=>[k,{value:r.value.value,document:r.document.value,locator:r.locator.value}])),quantityRule:{kind:kind.value,exact:exact.value,min:min.value,max:max.value,evidence:qtyEvidence.value},confirmations:Object.fromEntries(Object.entries(flags).map(([k,v])=>[k,v.checked])),notes})};
 }
 function madridDate(){const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Madrid",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());return ["year","month","day"].map(k=>parts.find(p=>p.type===k).value).join("-");}
-export function mountAdvancedFilters(parent,{subcategory,fields,labels,onApply,onReset}){
+export function mountAdvancedFilters(parent,{subcategory,fields,labels,onApply,onReset,onPreview,onChange}){
  parent.replaceChildren();
  const panel=make("details");panel.className="catalog-details";panel.append(make("summary","Filtros avanzados · evidencia revisada"));
  panel.append(make("p","Solo observaciones revisadas y vigentes, con evidencia de la última fecha. No incluye pendientes, versiones obsoletas ni precios aprobados."));
@@ -67,7 +67,15 @@ export function mountAdvancedFilters(parent,{subcategory,fields,labels,onApply,o
  for(const k of fields){const n=field(grid,"adv-"+k,labels[k]||k);if(numericField(k))n.inputMode="decimal";inputs[k]=n;}
  const apply=make("button","Buscar evidencia revisada");apply.type="button";apply.className="secondary-button";
  const reset=make("button","Volver a todos los candidatos");reset.type="button";reset.className="secondary-button";
- apply.addEventListener("click",()=>onApply({brand:brand.value,unit:unit.value,quantity:qty.value,asOf:asOf.value,ageDays:age.value,attributes:Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]))}));
+ const read=()=>({brand:brand.value,unit:unit.value,quantity:qty.value,asOf:asOf.value,ageDays:age.value,attributes:Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value]))});
+ apply.addEventListener("click",()=>onApply(read()));
  reset.addEventListener("click",onReset);
- panel.append(apply,reset);parent.append(panel);
+ panel.append(apply,reset);
+ if(typeof onPreview==="function"){
+  const preview=make("button","Consultar rangos de referencia (piloto)");preview.type="button";preview.id="advRangePreview";preview.className="secondary-button";
+  preview.addEventListener("click",()=>onPreview(read()));
+  panel.append(preview,make("p","El rango compara el perfil completo en ambas fuentes, sin depender de las páginas ni del selector de origen. Solo fecha actual y cuando el servidor lo autorice."));
+ }
+ if(typeof onChange==="function"){panel.addEventListener("input",onChange);panel.addEventListener("change",onChange);}
+ parent.append(panel);
 }
