@@ -41,6 +41,7 @@ jobs:
           node --check app/static/catalog_documentary_ui.mjs
           node tests/catalog_documentary_review.test.mjs
           node tests/catalog_budget_client.test.mjs
+          node tests/catalog_approval_client.test.mjs
           node tests/catalog_budget_preview.test.mjs
           node tests/catalog_price_estimator.test.mjs
           node tests/catalog_review_queue.test.mjs
