@@ -88,3 +88,50 @@ export function prepareOfferBatch(input, asOf) {
   const summary={input_rows:history.length-1,valid_rows:rows.length,rejected:rejected.length,unique_observations:exact.size,exact_duplicates:rows.length-exact.size,identities:identities.size,latest_same_day_alternatives:latest.filter(x=>x.options.length>1).length,same_offer_conflicts:[...events.values()].filter(g=>g.length>1).length,terms:terms.length,latest_current:latest.filter(g=>g.options.every(r=>r.validity==="current")).length,latest_expired:latest.filter(g=>g.options.every(r=>r.validity==="expired")).length,latest_unknown_or_mixed:latest.filter(g=>!g.options.every(r=>r.validity==="current")&&!g.options.every(r=>r.validity==="expired")).length,estimate_ready:0};
   return {version:"R03A-v1",provider:txt(provider),filename,sha256,pdf_sha256,asOf,summary,rejected,observations:[...exact.values()],terms,latest};
 }
+
+// Combine successive previews without mutating them. Only accepts output of prepareOfferBatch.
+// A persistent backend must independently validate facts and authorize writes.
+export function mergeOfferBatches(batches, asOf) {
+  asOf=iso(asOf);
+  const observations=new Map(), termMap=new Map(), batchesSeen=new Set();
+  let inputObservations=0, inputTerms=0;
+  for(const batch of batches) {
+    if(batch.version!=="R03A-v1"||batch.rejected.length) throw Error("Lote no validado o con rechazos");
+    const batchKey=key([norm(batch.provider),batch.sha256,batch.pdf_sha256]);
+    if(batchesSeen.has(batchKey)) continue;
+    batchesSeen.add(batchKey);
+    for(const row of batch.observations) {
+      inputObservations++;
+      if(!observations.has(row.fingerprint)) observations.set(row.fingerprint,{...row,flags:[],locations:[]});
+      const target=observations.get(row.fingerprint);
+      target.flags=[...new Set([...target.flags,...row.flags])];
+      const locations=new Map(target.locations.map(x=>[key([x.source_sha256,x.pdf_sha256,x.source_row,x.pages]),x]));
+      for(const location of row.locations) locations.set(key([location.source_sha256,location.pdf_sha256,location.source_row,location.pages]),{...location});
+      target.locations=[...locations.values()];
+    }
+    for(const term of batch.terms) {
+      inputTerms++;
+      const termKey=key([norm(term.provider),norm(term.brand),term.reference,term.family,term.discount,term.type,term.condition,term.date,term.valid_until,term.offer]);
+      if(!termMap.has(termKey)) termMap.set(termKey,{...term,locations:[]});
+      termMap.get(termKey).locations.push({source_sha256:term.source_sha256,pdf_sha256:term.pdf_sha256,source_row:term.source_row,pages:term.pages});
+    }
+  }
+  const events=new Map(), identities=new Map();
+  for(const row of observations.values()) {
+    row.validity=row.date>asOf?"future":!row.valid_until?"unknown":row.valid_until<asOf?"expired":"current";
+    if(!events.has(row.event)) events.set(row.event,[]);
+    events.get(row.event).push(row);
+    if(!identities.has(row.identity)) identities.set(row.identity,[]);
+    identities.get(row.identity).push(row);
+  }
+  for(const group of events.values()) if(group.length>1) for(const row of group) row.flags=[...new Set([...row.flags,"same_offer_conflict"])];
+  const latest=[];
+  for(const group of identities.values()) {
+    const dated=group.filter(r=>r.date<=asOf);
+    const date=dated.reduce((d,r)=>r.date>d?r.date:d,"");
+    if(!date) continue;
+    const options=dated.filter(r=>r.date===date);
+    latest.push({identity:group[0].identity,date,options,needs_review:true,eligible_for_estimate:false});
+  }
+  return {version:"R03A-merge-v1",asOf,observations:[...observations.values()],terms:[...termMap.values()],latest,summary:{batches:batchesSeen.size,identities:identities.size,observations:observations.size,duplicate_observations:inputObservations-observations.size,terms:termMap.size,duplicate_terms:inputTerms-termMap.size,latest_same_day_alternatives:latest.filter(x=>x.options.length>1).length,same_offer_conflicts:[...events.values()].filter(g=>g.length>1).length,estimate_ready:0}};
+}
