@@ -1,4 +1,5 @@
 // R06B: fail-closed RPC client. Session gate is visual only; all authorization is enforced by server RPCs.
+import {buildReviewEvidence,buildAdvancedQuery} from "./catalog_documentary_review.mjs";
 export function createCatalogClient({client,canOpen}){
  let epoch=0,active=false;
  const obj=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
@@ -42,9 +43,15 @@ export function createCatalogClient({client,canOpen}){
   checkPage(d,x=>obj(x)&&value(x.browse_value)&&Number.isSafeInteger(x.candidate_count)&&x.candidate_count>0,500);
   return {items:d.items.map(x=>({value:x.browse_value,count:x.candidate_count})),truncated:d.truncated};
  }
- async function candidates({subcategory,s=null,browse=null,cursor=null}){
+ async function candidates({subcategory,s=null,browse=null,cursor=null,reviewQuery=null}){
   if(!sub(subcategory)||s!==null&&!source(s)||browse!==null&&!value(browse)||cursor!==null&&(!obj(cursor)||!candidateId(cursor.source,cursor.id)))throw err("input","Filtro inválido.");
-  const d=await call("catalog_candidates_page_v1",{p_source:s,p_subcategory:subcategory,p_browse:browse,p_after_source:cursor?.source??null,p_after_id:cursor?.id??null,p_limit:30});
+  const args={p_source:s,p_subcategory:subcategory,p_browse:browse,p_after_source:cursor?.source??null,p_after_id:cursor?.id??null,p_limit:30};
+  let d;
+  if(reviewQuery!==null){
+   const q=buildAdvancedQuery(subcategory,reviewQuery);
+   d=await call("catalog_review_search_v1",{...args,p_query:q});
+   if(d.reviewed_only!==true)throw err("contract","Respuesta de revisión no válida.");
+  }else d=await call("catalog_candidates_page_v1",args);
   checkPage(d,x=>obj(x)&&candidateId(x.source,x.id)&&x.subcategory===subcategory&&(s===null||x.source===s)&&(browse===null||x.browse_value===browse)&&value(x.browse_value)&&x.estimate_ready===false&&["incompleto","perfil_minimo_completo"].includes(x.profile_state),30);
   const items=d.items.map(x=>({source:x.source,id:x.id,subcategory:x.subcategory,parameter:x.browse_value,state:x.profile_state}));
   if(new Set(items.map(x=>JSON.stringify([x.source,x.id]))).size!==items.length)throw err("contract","Candidatos duplicados.");
@@ -82,5 +89,14 @@ export function createCatalogClient({client,canOpen}){
   if(!id(d.event_id)||d.decision!==decision)throw err("contract","No se ha podido confirmar la revisión.");
   return {eventId:d.event_id,decision:d.decision,estimateReady:false};
  }
- return {open,close,invalidate,options,candidates,observations,detail,saveDraft};
+ async function saveEvidence(detail,input,decision="draft"){
+  const o=detail?.observation;
+  if(!obj(o)||!observationSource(o.source)||!id(o.observation_id)||!hash(o.fact_revision)||!hash(o.identity_revision)||!(detail.eventId==="0"||id(detail.eventId)))throw err("input","Recarga la ficha antes de guardar.");
+  const built=buildReviewEvidence(input,{decision,observation:o});
+  if(!built.ok)throw err("input",built.issues.join(" · "));
+  const d=await call("catalog_review_append_v1",{p_source:o.source,p_observation_id:o.observation_id,p_fact_revision:o.fact_revision,p_identity_revision:o.identity_revision,p_expected_event:detail.eventId,p_decision:decision,p_evidence:built.evidence});
+  if(!id(d.event_id)||d.decision!==decision)throw err("contract","No se ha podido confirmar la revisión.");
+  return {eventId:d.event_id,decision:d.decision,estimateReady:false};
+ }
+ return {open,close,invalidate,options,candidates,observations,detail,saveDraft,saveEvidence};
 }
