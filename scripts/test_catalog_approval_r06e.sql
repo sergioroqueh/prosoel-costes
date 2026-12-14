@@ -104,3 +104,12 @@ do $$ begin
 end $$;
 rollback;
 \echo PASS: R06E default-off gates, approval CAS, source-separated ranges, RAEE, collision, stale and revoke
+
+\ir catalog_disable_r06e.sql
+do $$ begin
+ if has_function_privilege('authenticated','public.catalog_range_preview_v1(text,jsonb)','execute')
+ or has_function_privilege('authenticated','private.catalog_approval_append_v1(text,text,text,text,bigint,bigint,text,text,text,text)','execute') then raise exception 'FAIL disable grants';end if;
+ if not has_function_privilege('authenticated','public.catalog_review_get_v1(text,text)','execute') then raise exception 'FAIL preexisting review disabled';end if;
+ if (select approvals_enabled or ranges_enabled from private.catalog_release_gate_v1) then raise exception 'FAIL disable gates';end if;
+end $$;
+\echo PASS: R06E independent emergency shutdown
