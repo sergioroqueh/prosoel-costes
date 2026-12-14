@@ -41,3 +41,13 @@
 .catalog-workspace #liveDetail label { display:block; font-size:.86rem; font-weight:600; margin:12px 0 5px; }
 .catalog-workspace #liveDetail textarea,.catalog-workspace #liveDetail select { width:100%; max-width:650px; display:block; margin-bottom:10px; padding:8px; border:1px solid var(--border,#cbd5e1); border-radius:7px; font:inherit; }
 @media(max-width:480px){ .catalog-workspace .catalog-facts { grid-template-columns:1fr; gap:4px; }.catalog-workspace .catalog-facts dd {margin-bottom:8px;} }
+
+/* R06D documentary review and advanced search, scoped */
+.catalog-workspace .catalog-doc-editor fieldset { border:1px solid var(--border,#dce2e7); border-radius:8px; padding:10px; margin:12px 0; min-width:0; }
+.catalog-workspace .catalog-doc-editor legend { font-weight:600; padding:0 6px; }
+.catalog-workspace .catalog-document-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:10px; }
+.catalog-workspace .catalog-doc-field { background:var(--card,#fff); border:1px solid var(--border,#dce2e7); border-radius:8px; padding:10px; min-width:0; }
+.catalog-workspace .catalog-doc-editor label:not(.catalog-check) { display:grid; gap:4px; font-size:.83rem; }
+.catalog-workspace .catalog-doc-editor input:not([type=checkbox]),.catalog-workspace .catalog-doc-editor select { width:100%; min-width:0; box-sizing:border-box; padding:7px; border:1px solid var(--border,#dce2e7); border-radius:6px; font:inherit; }
+.catalog-workspace #liveAdvanced .secondary-button { margin:10px 8px 0 0; }
+@media(max-width:480px){ .catalog-workspace .catalog-document-grid { grid-template-columns:1fr; } }
