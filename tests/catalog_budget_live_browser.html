@@ -1,0 +1,45 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Live catalog synthetic RPC browser test</title><link rel="stylesheet" href="../app/static/styles.css"><link rel="stylesheet" href="../app/static/lga.css"><link rel="stylesheet" href="../app/static/catalog_budget_preview.css"></head><body><main id="mount" class="catalog-workspace lga-workspace hidden"></main><pre id="result">RUNNING</pre>
+<script type="module">
+import {initBudgetCatalogLive} from "../app/static/catalog_budget_live.mjs";
+import {fieldsFor} from "../app/static/catalog_price_estimator.mjs";
+const mount=document.querySelector("#mount"),result=document.querySelector("#result");
+const q=id=>document.getElementById(id);
+let allowed=true,count=0,event=null,conflict=false,missing=false,hold=null;
+const check=(name,pass)=>{if(!pass)throw Error(name);count++};
+const wait=async test=>{for(let i=0;i<60;i++){if(test())return;await new Promise(r=>setTimeout(r,10));}throw Error("Timeout");};
+const observation={source:"purchase",observation_id:"1",observation_date:"2026-12-10",source_eligible:true,fact_revision:"a".repeat(64),identity_revision:"b".repeat(64),fact:{description_original:"<b>TEST</b>",net:10,source_file:"synthetic.xlsx",source_row:5}};
+const client={rpc:async(name,args)=>{
+ if(missing)return {error:{code:"PGRST202"}};
+ if(name==="catalog_navigation_options_v1"){if(hold)return new Promise(r=>{hold.resolve=r});return {data:{items:[{browse_value:5,candidate_count:1}],truncated:false,estimate_ready:false}};}
+ if(name==="catalog_candidates_page_v1")return {data:{items:[{source:"compra",id:"1",subcategory:args.p_subcategory,browse_value:5,profile_state:"incompleto",estimate_ready:false}],next_cursor:null,estimate_ready:false}};
+ if(name==="catalog_candidate_observations_v1")return {data:{items:[{source:"purchase",observation_id:"1",observation_date:"2026-12-10",source_eligible:true}],next_cursor:null,estimate_ready:false}};
+ if(name==="catalog_review_get_v1")return {data:{observation,state:event?"draft":"pending",latest_event_id:event?"2":"0",latestEvent:event,history:event?[event]:[],estimate_ready:false}};
+ if(name==="catalog_review_append_v1"){if(conflict)return {error:{code:"40001"}};event={decision:args.p_decision,evidence:args.p_evidence};return {data:{event_id:"2",decision:args.p_decision,estimate_ready:false}};}
+ throw Error("Unexpected RPC");
+}};
+const app=initBudgetCatalogLive({container:mount,client,canOpen:()=>allowed,fieldsFor});
+try{
+ allowed=false;check("gate",app.open()===false);allowed=true;app.open();
+ await wait(()=>q("liveRows")?.children.length===1);
+ check("typed parameter",q("liveParam").options[1].value==="5");
+ check("no estimate",Array.from(mount.querySelectorAll(".catalog-summary b")).every(n=>n.textContent==="— €"));
+ q("liveRows").querySelector("button").click();
+ await wait(()=>q("liveObservations").children.length===1);
+ q("liveObservations").querySelector("button").click();
+ await wait(()=>q("liveNotes")!==null);
+ check("source trace",q("liveDetail").textContent.includes("synthetic.xlsx")&&q("liveDetail").textContent.includes("10 €"));
+ check("untrusted text escaped",q("liveDetail").textContent.includes("<b>TEST</b>")&&!q("liveDetail").querySelector("dl b"));
+ q("liveNotes").value="nota sintética";q("liveDetail").querySelector("button").click();
+ await wait(()=>q("liveNotes")?.value==="nota sintética"&&q("liveDetail")?.textContent.includes("Revisión: draft"));
+ check("draft persisted by fake RPC",event.evidence.notes==="nota sintética"&&event.decision==="draft");
+ conflict=true;q("liveNotes").value="otra";q("liveDetail").querySelector("button").click();
+ await wait(()=>q("liveStatus").textContent.includes("Conflicto de versión"));
+ check("conflict clears detail",q("liveDetail").classList.contains("hidden"));
+ app.close();check("close clears",mount.childElementCount===0&&mount.classList.contains("hidden"));
+ missing=true;app.open();await wait(()=>q("liveStatus")?.textContent.includes("todavía no está habilitado"));
+ check("no demo fallback",q("liveRows").children.length===0);app.close();missing=false;
+ hold={};app.open();await wait(()=>typeof hold.resolve==="function");app.close();hold.resolve({data:{items:[],truncated:false,estimate_ready:false}});
+ await new Promise(r=>setTimeout(r,20));check("late response ignored",mount.childElementCount===0);
+ result.textContent="CATALOG_LIVE_BROWSER_PASS "+count;document.body.dataset.catalogResult="pass";
+}catch(e){result.textContent="CATALOG_LIVE_BROWSER_FAIL "+e.message;document.body.dataset.catalogResult="fail";}
+</script></body></html>
