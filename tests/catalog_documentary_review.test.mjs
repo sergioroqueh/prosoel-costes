@@ -11,7 +11,7 @@ check("full review",()=>{const r=review();assert(r.ok);assert.equal(r.estimateRe
 check("18 category profiles",()=>{assert.equal(previewModel.catalog.length,18);for(const c of previewModel.catalog){const fields=Object.fromEntries(fieldsFor(c.id).map(k=>[k,{value:numericField(k)?"10":"TEST",...ref}]));assert(review({subcategory:c.id,fields}).ok,c.id);}});
 check("missing technical field",()=>assert(!review({fields:{...base.fields,lumens:{value:""}}}).ok));
 check("missing attribute document",()=>assert(!review({fields:{...base.fields,lumens:{value:"450",document:"",locator:"p1"}}}).ok));
-check("explicit decimal comma",()=>assert.equal(parseAttribute("power_w","5,5"),5));
+check("explicit decimal comma",()=>assert.equal(parseAttribute("power_w","5,5"),5.5));
 check("no negative or infinity",()=>{for(const v of ["-1","0","Infinity","2e3","5 W"])assert.equal(parseAttribute("power_w",v),null);});
 check("missing identity evidence",()=>assert(!review({identityEvidence:{}}).ok));
 check("missing commercial evidence",()=>assert(!review({commercialEvidence:{}}).ok));
