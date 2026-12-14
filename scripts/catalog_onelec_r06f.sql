@@ -19,7 +19,7 @@ begin
  select id,payload_sha256 into b from public.catalog_offer_batches where provider='ON-ELEC' and workbook_sha256=wh and pdf_sha256=ph;
  return jsonb_build_object('status',case when b.id is null then 'new_batch' when b.payload_sha256=payload_hash then 'existing_batch' else 'hash_conflict' end,
  'history_rows',jsonb_array_length(h),'condition_rows',jsonb_array_length(t),'control_rows',jsonb_array_length(c),
- 'payload_revision',payload_hash,'estimate_ready',false);
+ 'payload_revision',encode(sha256(convert_to(p_batch::text,'UTF8')),'hex'),'estimate_ready',false);
 end $$;
 revoke all on function private.catalog_onelec_preflight_v1(jsonb) from public,anon,authenticated;
 grant execute on function private.catalog_onelec_preflight_v1(jsonb) to authenticated;
