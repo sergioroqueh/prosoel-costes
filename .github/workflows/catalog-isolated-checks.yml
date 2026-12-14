@@ -52,6 +52,8 @@ jobs:
         suite:
           - test_catalog_offer_r03b_sql.sql
           - test_catalog_review_navigation_r05b2.sql
+          - concurrency-offers
+          - concurrency-reviews
     services:
       db:
         image: postgres:17
@@ -73,7 +75,32 @@ jobs:
         env:
           SUITE: ${{ matrix.suite }}
         run: |
-          case "$SUITE" in test_catalog_offer_r03b_sql.sql|test_catalog_review_navigation_r05b2.sql) ;; *) exit 1 ;; esac
+          case "$SUITE" in
+            concurrency-offers) bash scripts/test_catalog_concurrency_r05b2.sh offers; exit ;;
+            concurrency-reviews) bash scripts/test_catalog_concurrency_r05b2.sh reviews; exit ;;
+            test_catalog_offer_r03b_sql.sql|test_catalog_review_navigation_r05b2.sql) ;;
+            *) exit 1 ;;
+          esac
           docker run --rm --network host -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo \
             -e PGPASSWORD=synthetic-local-only postgres:17 \
             psql -X -h 127.0.0.1 -U postgres -d catalog_disposable -v ON_ERROR_STOP=1 -v disposable=1 -f "scripts/$SUITE"
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Browser smoke tests (local synthetic fixture)
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/catalog-http.log 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8765/tests/catalog_budget_browser.html >/dev/null && break; sleep 0.2; done
+          chrome=$(command -v google-chrome || command -v chromium)
+          for size in 1366,900 390,844; do
+            "$chrome" --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --virtual-time-budget=5000 --window-size="$size" --dump-dom http://127.0.0.1:8765/tests/catalog_budget_browser.html > "/tmp/catalog-${size}.html"
+            grep -q 'data-catalog-result="pass"' "/tmp/catalog-${size}.html"
+            grep -o 'CATALOG_BROWSER_PASS [0-9]*' "/tmp/catalog-${size}.html" | head -1
+          done
