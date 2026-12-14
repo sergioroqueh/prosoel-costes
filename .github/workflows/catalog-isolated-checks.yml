@@ -39,9 +39,11 @@ jobs:
           node --check app/static/catalog_budget_live.mjs
           node --check app/static/catalog_documentary_review.mjs
           node --check app/static/catalog_documentary_ui.mjs
+          node --check app/static/catalog_onelec_payload.mjs
           node tests/catalog_documentary_review.test.mjs
           node tests/catalog_budget_client.test.mjs
           node tests/catalog_approval_client.test.mjs
+          node tests/catalog_onelec_worklist.test.mjs
           node tests/catalog_budget_preview.test.mjs
           node tests/catalog_price_estimator.test.mjs
           node tests/catalog_review_queue.test.mjs
@@ -120,4 +122,9 @@ jobs:
             "$chrome" --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --virtual-time-budget=5000 --window-size="$size" --dump-dom http://127.0.0.1:8765/tests/catalog_budget_live_browser.html > "/tmp/catalog-live-${size}.html"
             grep -q 'data-catalog-result="pass"' "/tmp/catalog-live-${size}.html"
             grep -o 'CATALOG_LIVE_BROWSER_PASS [0-9]*' "/tmp/catalog-live-${size}.html" | head -1
+          done
+          for size in 1366,900 390,844; do
+            "$chrome" --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --virtual-time-budget=5000 --window-size="$size" --dump-dom http://127.0.0.1:8765/tests/catalog_onelec_worklist_browser.html > "/tmp/catalog-r06f-${size}.html"
+            grep -q 'data-catalog-result="pass"' "/tmp/catalog-r06f-${size}.html"
+            grep -o 'CATALOG_R06F_BROWSER_PASS [0-9]*' "/tmp/catalog-r06f-${size}.html" | head -1
           done
