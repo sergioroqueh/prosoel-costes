@@ -52,6 +52,7 @@ function createEstimator(){
   if(!["purchase","offer"].includes(row.source))issues.push("source_not_material");
   if(row.scope!=="supply_only")issues.push("scope_not_supply");
   if(row.restricted!==false)issues.push("restriction_unknown_or_active");
+  if(row.sourceEligible!==true)issues.push("source_not_eligible");
   if(row.identityConfirmed!==true||!str(row.manufacturer)||!str(row.manufacturerReference))issues.push("identity_unconfirmed");
   if(!str(row.commercialIdentity)||!str(row.observationId)||!str(row.revision)||!str(row.supplier))issues.push("missing_identity_or_revision");
   if(!str(row.provenance?.document)||!str(row.provenance?.locator))issues.push("missing_provenance");
@@ -86,7 +87,7 @@ function createEstimator(){
  function fingerprint(row){
   // Stable comparison of all business-relevant reviewed values; duplicates are only exact facts.
   const sorted=x=>object(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,sorted(x[k])])):Array.isArray(x)?x.map(sorted):x;
-  return JSON.stringify(sorted({source:row.source,commercialIdentity:row.commercialIdentity,supplier:row.supplier,manufacturer:canonical(row.manufacturer),reference:canonical(row.manufacturerReference),subcategory:row.subcategory,date:row.date,validUntil:row.validUntil,unit:row.unit,net:row.net,raee:row.raee,attributes:row.attributes,quantityRule:row.quantityRule,scope:row.scope,restricted:row.restricted,priceBasis:row.priceBasis,currency:row.currency,identityConfirmed:row.identityConfirmed,profileState:row.profileState}));
+  return JSON.stringify(sorted({source:row.source,commercialIdentity:row.commercialIdentity,supplier:row.supplier,manufacturer:canonical(row.manufacturer),reference:canonical(row.manufacturerReference),subcategory:row.subcategory,date:row.date,validUntil:row.validUntil,unit:row.unit,net:row.net,raee:row.raee,attributes:row.attributes,quantityRule:row.quantityRule,scope:row.scope,restricted:row.restricted,priceBasis:row.priceBasis,currency:row.currency,identityConfirmed:row.identityConfirmed,sourceEligible:row.sourceEligible,profileState:row.profileState}));
  }
  function estimate(rows,query,options={}){
   const q=validateQuery(query);
@@ -97,22 +98,24 @@ function createEstimator(){
   const excluded={};
   const count=(reason,n=1)=>{excluded[reason]=(excluded[reason]??0)+n;};
   const groups=new Map();
-  const blockedSources=new Set();
+  const blockedSources=new Set(),blockedIdentities=new Set();
   for(const row of rows){
    if(!object(row)||!["purchase","offer"].includes(row.source)){count("unsupported_source");continue;}
    // Input must include all variants of candidate commercial identities, even unreviewed newer rows.
-   if(!str(row.commercialIdentity)||!date(row.date)){count("unorderable_observation");blockedSources.add(row.source);continue;}
-   if(row.date>q.asOf){count("future");continue;}
+   if(!str(row.commercialIdentity)){count("unorderable_observation");blockedSources.add(row.source);continue;}
    const key=idKey(row.source,row.commercialIdentity);
+   if(!date(row.date)){count("unorderable_observation");blockedIdentities.add(key);continue;}
+   if(row.date>q.asOf){count("future");continue;}
    if(!groups.has(key))groups.set(key,[]);
    groups.get(key).push(row);
   }
   const candidates=[];
-  for(const group of groups.values()){
+  for(const [groupKey,group] of groups){
    const newest=group.reduce((v,r)=>r.date>v?r.date:v,"");
    const latest=group.filter(r=>r.date===newest);
    count("superseded",group.length-latest.length);
    if(blockedSources.has(group[0].source)){count("source_incomplete",latest.length);continue;}
+   if(blockedIdentities.has(groupKey)){count("identity_incomplete",latest.length);continue;}
    // Do not select a cheaper or older row if a newer row is ineligible.
    const byFact=new Map();
    for(const row of latest){
