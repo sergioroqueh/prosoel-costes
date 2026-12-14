@@ -1,20 +1,21 @@
-// R06B: live pilot workspace. No demo fallback, no estimations, no final approvals.
+// R06E: live pilot workspace. Server-gated approvals and preview-only ranges; no demo fallback.
 import {createCatalogClient} from "./catalog_budget_client.mjs";
 import {previewModel} from "./catalog_budget_preview.mjs";
 import {mountDocumentaryEditor,mountAdvancedFilters} from "./catalog_documentary_ui.mjs";
 import {buildAdvancedQuery} from "./catalog_documentary_review.mjs";
 export function initBudgetCatalogLive({container,client,canOpen,fieldsFor}){
  const api=createCatalogClient({client,canOpen}), m=previewModel;
- let mounted=false,serial=0,selected=null,next=null,locatorNext=null,detail=null,filter=null,busy=false;
+ let mounted=false,serial=0,selected=null,next=null,locatorNext=null,detail=null,filter=null,busy=false,rangeEpoch=0;
  const q=id=>container.querySelector("#"+id);
  const el=(name,t)=>{const n=document.createElement(name);if(t!==undefined)n.textContent=String(t);return n;};
  const text=(x,fallback="No consta")=>x===null||x===undefined||x===""?fallback:String(x);
- function close(){serial++;api.close();mounted=false;selected=next=locatorNext=detail=filter=null;busy=false;container.replaceChildren();container.classList.add("hidden");}
+ function close(){serial++;rangeEpoch++;api.close();mounted=false;selected=next=locatorNext=detail=filter=null;busy=false;container.replaceChildren();container.classList.add("hidden");}
  function clearDetail(){detail=null;q("liveDetail").replaceChildren();q("liveDetail").classList.add("hidden");}
  function clearObservations(){selected=null;locatorNext=null;q("liveObservations").replaceChildren();q("liveObsMore").classList.add("hidden");clearDetail();}
  function valid(token){return mounted&&canOpen()&&token===serial;}
  function begin(){api.invalidate();return ++serial;}
  function status(t){q("liveStatus").textContent=t;}
+ function clearRanges(){rangeEpoch++;for(const id of ["livePurchaseRange","liveOfferRange"]){const node=q(id);if(node)node.replaceChildren(el("b","— €"),el("small","Sin estimación aprobada"));}if(q("liveRangeStatus"))q("liveRangeStatus").textContent="";}
  function lockSave(value){busy=value;for(const id of ["liveSub","liveSource","liveParam","liveMore","liveObsMore"]){const n=q(id);if(n)n.disabled=value;}}
  function error(e,token){if(!valid(token))return;if(e.code==="denied"){close();return;}status(e.message||"No se pudo completar la consulta.");}
  function button(label,fn){const b=el("button",label);b.type="button";b.className="secondary-button";b.addEventListener("click",()=>{if(!canOpen()){close();return;}if(!busy)fn();});return b;}
@@ -43,12 +44,62 @@ export function initBudgetCatalogLive({container,client,canOpen,fieldsFor}){
    const dl=el("label","Decisión");dl.htmlFor=decision.id;
    panel.append(label,notes,dl,decision,button("Guardar revisión",async()=>{
     if(!detail||busy)return;
-    const saveToken=begin(),original=detail;lockSave(true);status("Guardando revisión…");
+    const saveToken=begin(),original=detail;clearRanges();lockSave(true);status("Guardando revisión…");
     try{await api.saveEvidence(original,editor.read(notes.value),decision.value);if(!valid(saveToken))return;lockSave(false);await loadDetail(locator);}
     catch(e){if(valid(saveToken)){lockSave(false);if(e.code==="conflict"){clearDetail();status("Conflicto de versión. Vuelve a abrir la observación.");}else error(e,saveToken);}}
    }),el("p","La revisión documental exige todos los atributos mínimos y evidencia explícita. No habilita estimaciones ni aprueba precios."));
+   const approvalPanel=el("section");approvalPanel.className="catalog-panel";approvalPanel.id="liveApprovalPanel";approvalPanel.append(el("h3","Aprobación independiente"),el("p","Revisado no significa aprobado. La decisión se registra sobre la revisión guardada, no sobre cambios sin guardar."),button("Consultar estado de aprobación",()=>loadApproval(d,locator,approvalPanel)));panel.append(approvalPanel);
    status("Observación cargada. Sin estimación automática.");
   }catch(e){error(e,token);}
+ }
+ async function loadApproval(d,locator,panel){
+  const token=begin();panel.replaceChildren(el("h3","Aprobación independiente"),el("p","Consultando estado…"));
+  try{
+   const a=await api.approvalStatus(d);if(!valid(token))return;
+   const stateLabels={pending:"Pendiente",stale:"Obsoleta",approved:"Aprobada para piloto",revoked:"Revocada"};
+   panel.replaceChildren(el("h3","Aprobación independiente"),el("p","Estado: "+stateLabels[a.state]),el("p",a.approval_writes_enabled?"Servidor habilitado para decisiones piloto.":"Aprobaciones nuevas desactivadas por el servidor."));
+   if(a.last_decision){panel.append(el("p","Última decisión: "+text(a.last_decision.document)+" · "+text(a.last_decision.locator)+" · "+text(a.last_decision.reason)));}
+   const canApprove=a.approval_writes_enabled&&d.state==="reviewed",canRevoke=a.last_decision?.decision==="approved";
+   if(!canApprove&&!canRevoke){panel.append(button("Actualizar estado",()=>loadApproval(d,locator,panel)));return;}
+   const inputs={};
+   for(const [k,label,max] of [["document","Documento de comprobación final",500],["locator","Localizador",500],["reason","Motivo de la decisión",2000]]){
+    const wrapper=el("label",label),n=el(k==="reason"?"textarea":"input");n.id="approval-"+k;n.maxLength=max;wrapper.htmlFor=n.id;wrapper.append(n);panel.append(wrapper);inputs[k]=n;
+   }
+   const confirm=el("input");confirm.type="checkbox";confirm.id="approval-confirm";
+   const check=el("label");check.className="catalog-check";check.append(confirm,el("span","He comprobado la evidencia guardada, restricciones, comparabilidad y procedencia."));panel.append(check);
+   const save=async decision=>{
+    if(!confirm.checked){status("Confirma explícitamente la decisión sobre la evidencia guardada.");return;}
+    const writeToken=begin();clearRanges();lockSave(true);status("Registrando decisión…");
+    try{await api.appendApproval(d,a,{decision,...Object.fromEntries(Object.entries(inputs).map(([k,n])=>[k,n.value]))});if(!valid(writeToken))return;lockSave(false);await loadDetail(locator);}
+    catch(e){if(valid(writeToken)){lockSave(false);if(e.code==="conflict"){clearDetail();status("Conflicto de versión. Vuelve a abrir la observación.");}else error(e,writeToken);}}
+   };
+   if(canApprove)panel.append(button("Registrar aprobación piloto",()=>save("approved")));
+   if(canRevoke)panel.append(button("Revocar aprobación",()=>save("revoked")));
+   panel.append(el("p","La aprobación no activa rangos ni convierte esta observación en un precio de presupuesto definitivo."));
+  }catch(e){if(valid(token)){panel.replaceChildren(el("h3","Aprobación independiente"),el("p",e.message),button("Reintentar",()=>loadApproval(d,locator,panel)));error(e,token);}}
+ }
+ const euros=v=>new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR",minimumFractionDigits:2,maximumFractionDigits:4}).format(v);
+ function renderRange(id,s,source){
+  const node=q(id);node.replaceChildren();
+  node.append(el("b",s.net?(s.sample===1?euros(s.net.min):euros(s.net.min)+" – "+euros(s.net.max)):"— €"));
+  node.append(el("small",s.sample===0?"Sin evidencia aprobada comparable":s.sample===1?"Una referencia; no es un rango":"Mediana: "+euros(s.net.median)));
+  node.append(el("p",s.sample+" productos incluidos de "+s.scope_count+" candidatos de la categoría. "+s.known_collision_held+" retenidos por identidad."));
+  if(s.raee)node.append(el("small","RAEE separado: "+euros(s.raee.min)+" – "+euros(s.raee.max)));
+  if(s.raee_unknown)node.append(el("small","RAEE desconocido en "+s.raee_unknown+" observaciones."));
+  if(s.net_plus_raee)node.append(el("small","Neto + RAEE: "+euros(s.net_plus_raee.min)+" – "+euros(s.net_plus_raee.max)));
+  if(s.by_brand.length){const brands=el("details");brands.append(el("summary","Desglose por fabricante"));for(const b of s.by_brand)brands.append(el("p",b.brand+" · "+b.sample+" · "+euros(b.net.min)+" – "+euros(b.net.max)+" · mediana "+euros(b.net.median)));node.append(brands);}
+  if(s.trace.length){const trace=el("details");trace.append(el("summary","Trazabilidad ("+s.trace.length+(s.trace_truncated?" de "+s.sample:"")+")"));for(const t of s.trace)trace.append(button(t.date+" · observación "+t.observation_id,()=>loadDetail({source,id:t.observation_id})));node.append(trace);}
+ }
+ async function requestRange(category,input){
+  if(busy||!filter||q("liveParam").disabled||filter.subcategory!==category)return;
+  clearRanges();const token=begin(),currentRange=rangeEpoch;clearObservations();
+  q("liveRangeStatus").textContent="Consultando vista previa privada…";
+  try{
+   const r=await api.rangePreview(category,input);if(!valid(token)||currentRange!==rangeEpoch)return;
+   if(r.status==="hold_disabled"){q("liveRangeStatus").textContent="Rangos desactivados por el servidor.";return;}
+   renderRange("livePurchaseRange",r.purchase,"purchase");renderRange("liveOfferRange",r.offer,"offer");
+   q("liveRangeStatus").textContent="Vista previa de material a "+r.asOf+" · ambas fuentes · perfil completo · no es un precio aprobado de presupuesto.";
+  }catch(e){if(valid(token)&&currentRange===rangeEpoch){q("liveRangeStatus").textContent=e.message;error(e,token);}}
  }
  async function loadObservations(candidate,append=false){
   const old=append?locatorNext:null,token=begin();clearDetail();
@@ -63,7 +114,7 @@ export function initBudgetCatalogLive({container,client,canOpen,fieldsFor}){
  }
  async function loadRows(append=false){
   if(!filter||busy)return;
-  const cursor=append?next:null,token=begin();clearObservations();
+  const cursor=append?next:null,token=begin();clearRanges();clearObservations();
   if(!append){next=null;q("liveRows").replaceChildren();}
   q("liveMore").classList.add("hidden");status("Buscando candidatos…");
   try{
@@ -75,10 +126,10 @@ export function initBudgetCatalogLive({container,client,canOpen,fieldsFor}){
   }catch(e){error(e,token);}
  }
  async function options(){
-  if(busy)return;const token=begin();clearObservations();q("liveRows").replaceChildren();q("liveMore").classList.add("hidden");q("liveParam").disabled=true;
+  if(busy)return;const token=begin();clearRanges();clearObservations();q("liveRows").replaceChildren();q("liveMore").classList.add("hidden");q("liveParam").disabled=true;
   const category=q("liveSub").value,s=q("liveSource").value||null;
   filter={subcategory:category,s,browse:null,reviewQuery:null};
-  mountAdvancedFilters(q("liveAdvanced"),{subcategory:category,fields:fieldsFor(category)||[],labels:m.labels,onApply:input=>{if(busy||!filter||q("liveParam").disabled||filter.subcategory!==category)return;try{const reviewQuery=buildAdvancedQuery(category,input);filter={...filter,reviewQuery};loadRows();}catch(e){status(e.message);}},onReset:()=>{if(busy||!filter||q("liveParam").disabled)return;filter={...filter,reviewQuery:null};loadRows();}});
+  mountAdvancedFilters(q("liveAdvanced"),{subcategory:category,fields:fieldsFor(category)||[],labels:m.labels,onApply:input=>{if(busy||!filter||q("liveParam").disabled||filter.subcategory!==category)return;try{const reviewQuery=buildAdvancedQuery(category,input);filter={...filter,reviewQuery};loadRows();}catch(e){status(e.message);}},onReset:()=>{if(busy||!filter||q("liveParam").disabled)return;filter={...filter,reviewQuery:null};loadRows();},onPreview:input=>requestRange(category,input),onChange:clearRanges});
   const c=m.byId(category);q("liveParamLabel").textContent=c?.parameter??"Parámetro";
   q("liveRequired").replaceChildren(...(fieldsFor(category)||[]).map(k=>el("li",m.labels[k]||k)));
   status("Cargando parámetros del banco privado…");
@@ -92,7 +143,7 @@ export function initBudgetCatalogLive({container,client,canOpen,fieldsFor}){
   if(mounted)return true;
   if(!api.open()){close();return false;}
   mounted=true;container.classList.remove("hidden");
-  container.innerHTML='<header class="lga-head catalog-head"><div><span class="lga-kicker">OFICINA TÉCNICA · HERRAMIENTAS</span><h2>Catálogo para presupuestar</h2><p>Banco privado · revisión de observaciones</p></div><span class="lga-private">Piloto</span></header><div class="catalog-notice"><strong>Estimaciones bloqueadas</strong><span>Consulta de candidatos y observaciones originales. Los importes registrados no son estimaciones aprobadas.</span></div><section class="catalog-panel"><div class="catalog-fields"><label for="liveSub">Material<select id="liveSub"></select></label><label for="liveSource">Origen<select id="liveSource"><option value="">Ambas fuentes</option><option value="compra">Compras</option><option value="oferta">Ofertas</option></select></label><label for="liveParam"><span id="liveParamLabel">Parámetro</span><select id="liveParam" disabled></select></label></div><details class="catalog-details"><summary>Características requeridas para estimar</summary><ul id="liveRequired"></ul></details><div id="liveAdvanced"></div><p id="liveStatus" role="status" aria-live="polite"></p><div class="catalog-table-wrap"><table class="catalog-table"><thead><tr><th>Material</th><th>Parámetro</th><th>Origen</th><th>Estado técnico</th><th>Acción</th></tr></thead><tbody id="liveRows"></tbody></table></div><button id="liveMore" type="button" class="secondary-button hidden">Más candidatos</button></section><div class="catalog-summary"><section class="catalog-panel"><span>Compras PROSOEL</span><b>— €</b><small>Sin estimación aprobada</small></section><section class="catalog-panel"><span>Ofertas comerciales</span><b>— €</b><small>Sin estimación aprobada</small></section></div><section class="catalog-panel"><h3>Observaciones de la referencia seleccionada</h3><div id="liveObservations"></div><button id="liveObsMore" class="secondary-button hidden" type="button">Más observaciones</button></section><section id="liveDetail" class="catalog-panel hidden"></section>';
+  container.innerHTML='<header class="lga-head catalog-head"><div><span class="lga-kicker">OFICINA TÉCNICA · HERRAMIENTAS</span><h2>Catálogo para presupuestar</h2><p>Banco privado · revisión de observaciones</p></div><span class="lga-private">Piloto</span></header><div class="catalog-notice"><strong>Estimaciones bloqueadas</strong><span>Consulta de candidatos y observaciones originales. Los importes registrados no son estimaciones aprobadas.</span></div><section class="catalog-panel"><div class="catalog-fields"><label for="liveSub">Material<select id="liveSub"></select></label><label for="liveSource">Origen<select id="liveSource"><option value="">Ambas fuentes</option><option value="compra">Compras</option><option value="oferta">Ofertas</option></select></label><label for="liveParam"><span id="liveParamLabel">Parámetro</span><select id="liveParam" disabled></select></label></div><details class="catalog-details"><summary>Características requeridas para estimar</summary><ul id="liveRequired"></ul></details><div id="liveAdvanced"></div><p id="liveStatus" role="status" aria-live="polite"></p><div class="catalog-table-wrap"><table class="catalog-table"><thead><tr><th>Material</th><th>Parámetro</th><th>Origen</th><th>Estado técnico</th><th>Acción</th></tr></thead><tbody id="liveRows"></tbody></table></div><button id="liveMore" type="button" class="secondary-button hidden">Más candidatos</button></section><p id="liveRangeStatus" role="status" aria-live="polite"></p><div class="catalog-summary"><section class="catalog-panel"><span>Compras PROSOEL</span><div id="livePurchaseRange"><b>— €</b><small>Sin estimación aprobada</small></div></section><section class="catalog-panel"><span>Ofertas comerciales</span><div id="liveOfferRange"><b>— €</b><small>Sin estimación aprobada</small></div></section></div><section class="catalog-panel"><h3>Observaciones de la referencia seleccionada</h3><div id="liveObservations"></div><button id="liveObsMore" class="secondary-button hidden" type="button">Más observaciones</button></section><section id="liveDetail" class="catalog-panel hidden"></section>';
   const sub=q("liveSub");
   for(const [family,label] of Object.entries(m.families)){const group=el("optgroup");group.label=label;for(const c of m.catalog.filter(c=>c.family===family)){const o=el("option",c.label);o.value=c.id;group.append(o);}sub.append(group);}
   sub.addEventListener("change",options);q("liveSource").addEventListener("change",options);
