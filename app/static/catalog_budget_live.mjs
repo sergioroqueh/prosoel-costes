@@ -78,7 +78,7 @@ export function initBudgetCatalogLive({container,client,canOpen,fieldsFor}){
   if(busy)return;const token=begin();clearObservations();q("liveRows").replaceChildren();q("liveMore").classList.add("hidden");q("liveParam").disabled=true;
   const category=q("liveSub").value,s=q("liveSource").value||null;
   filter={subcategory:category,s,browse:null,reviewQuery:null};
-  mountAdvancedFilters(q("liveAdvanced"),{subcategory:category,fields:fieldsFor(category)||[],labels:m.labels,onApply:input=>{if(busy||!filter||filter.subcategory!==category)return;try{const reviewQuery=buildAdvancedQuery(category,input);filter={...filter,reviewQuery};loadRows();}catch(e){status(e.message);}},onReset:()=>{if(busy||!filter)return;filter={...filter,reviewQuery:null};loadRows();}});
+  mountAdvancedFilters(q("liveAdvanced"),{subcategory:category,fields:fieldsFor(category)||[],labels:m.labels,onApply:input=>{if(busy||!filter||q("liveParam").disabled||filter.subcategory!==category)return;try{const reviewQuery=buildAdvancedQuery(category,input);filter={...filter,reviewQuery};loadRows();}catch(e){status(e.message);}},onReset:()=>{if(busy||!filter||q("liveParam").disabled)return;filter={...filter,reviewQuery:null};loadRows();}});
   const c=m.byId(category);q("liveParamLabel").textContent=c?.parameter??"Parámetro";
   q("liveRequired").replaceChildren(...(fieldsFor(category)||[]).map(k=>el("li",m.labels[k]||k)));
   status("Cargando parámetros del banco privado…");
