@@ -13,6 +13,7 @@ export function initBudgetCatalogLive({container,client,canOpen,fieldsFor}){
  function valid(token){return mounted&&canOpen()&&token===serial;}
  function begin(){api.invalidate();return ++serial;}
  function status(t){q("liveStatus").textContent=t;}
+ function lockSave(value){busy=value;for(const id of ["liveSub","liveSource","liveParam","liveMore","liveObsMore"]){const n=q(id);if(n)n.disabled=value;}}
  function error(e,token){if(!valid(token))return;if(e.code==="denied"){close();return;}status(e.message||"No se pudo completar la consulta.");}
  function button(label,fn){const b=el("button",label);b.type="button";b.className="secondary-button";b.addEventListener("click",()=>{if(!canOpen()){close();return;}if(!busy)fn();});return b;}
  function setOptions(node,rows){node.replaceChildren();for(const [v,label] of rows){const o=el("option",label);o.value=v;node.append(o);}}
@@ -38,9 +39,9 @@ export function initBudgetCatalogLive({container,client,canOpen,fieldsFor}){
    const dl=el("label","Decisión");dl.htmlFor=decision.id;
    panel.append(label,notes,dl,decision,button("Guardar revisión",async()=>{
     if(!detail||busy)return;
-    const saveToken=begin(),original=detail;busy=true;status("Guardando revisión…");
-    try{await api.saveDraft(original,notes.value,decision.value);if(!valid(saveToken))return;busy=false;await loadDetail(locator);if(mounted&&canOpen())status("Revisión guardada. No equivale a aprobación.");}
-    catch(e){if(valid(saveToken)){busy=false;if(e.code==="conflict"){clearDetail();status("Conflicto de versión. Vuelve a abrir la observación.");}else error(e,saveToken);}}
+    const saveToken=begin(),original=detail;lockSave(true);status("Guardando revisión…");
+    try{await api.saveDraft(original,notes.value,decision.value);if(!valid(saveToken))return;lockSave(false);await loadDetail(locator);}
+    catch(e){if(valid(saveToken)){lockSave(false);if(e.code==="conflict"){clearDetail();status("Conflicto de versión. Vuelve a abrir la observación.");}else error(e,saveToken);}}
    }),el("p","En esta fase solo se guardan borradores, conflictos o rechazos. La confirmación técnica final está pendiente."));
    status("Observación cargada. Sin estimación automática.");
   }catch(e){error(e,token);}
