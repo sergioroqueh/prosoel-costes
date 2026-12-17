@@ -140,7 +140,7 @@ Deno.serve(async request=>{
       const older=(stored.data||[]).map(sig).sort(),now=parsed.review.map(sig).sort();
       legacyQuarantineChanged=older.length!==now.length||older.some((x,i)=>x!==now[i]);
     } else {
-      try{normalized=readPedidosXlsx(binary);}
+      try{normalized=readPedidosXlsx(binary,{isolateInvalidDates:true});}
       catch(e){return reply(422,"xlsx_not_validated","La estructura del Excel requiere revisión.",
         {reason:String(e?.message||"invalid").slice(0,100)});}
     }
@@ -156,14 +156,14 @@ Deno.serve(async request=>{
         .in("order_id",ids).order("id").range(lo,hi));
       existingLines.push(...part);
     }
-    const diff=compareSource(normalized.orders,existing,existingLines,{priority_from:source.priority_from});
+    const diff=compareSource(normalized.orders,existing,existingLines,{priority_from:source.priority_from,quarantined_references:normalized.quarantined_references});
     const summary=normalized.summary;
-    const baselineMatched=existing.length===summary.orders&&existingLines.length===summary.lines;
-    const reviewRequired=diff.requires_review||legacyQuarantineChanged;
+    const baselineMatched=!summary.quarantined_orders&&existing.length===summary.orders&&existingLines.length===summary.lines;
+    const reviewRequired=diff.requires_review||legacyQuarantineChanged||Boolean(summary.quarantined_orders);
     return reply(200,!reviewRequired?"preview_ready":"needs_review",
-      reviewRequired?"La estructura o un pedido en revisión ha cambiado.":"Comparación realizada sin modificar pedidos.",
+      summary.quarantined_orders?"Hay pedidos aislados por fecha inválida o ausente; corrige el Excel original.":reviewRequired?"La estructura o un pedido en revisión ha cambiado.":"Comparación realizada sin modificar pedidos.",
       {source:source.source_title,drive_modified_at:meta.modifiedTime,summary,diff,
-       legacy_quarantine_changed:legacyQuarantineChanged,
+       validation_details:normalized.validation_details||[],legacy_quarantine_changed:legacyQuarantineChanged,
        baseline_matched:baselineMatched,automatic_sync:false});
   }catch(e){
     console.error("Drive preview failed",String(e?.message||"error").slice(0,120));

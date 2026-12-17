@@ -240,6 +240,19 @@ export function initTracking({client,escapeHtml,canManageSources=()=>false}) {
       d.cell?"Celda "+d.cell:d.row?"Fila "+d.row:"",
       d.field||"", "Antes: "+(d.previous||"—"),"Drive: "+(d.current||"—"),d.reason||""].filter(Boolean).join(" · ");
   }
+  function formatValidationIssue(d) {
+    return ["Pedido "+(d.order_reference||"sin referencia"),d.cell?"Celda "+d.cell:"",
+      d.field||"Fecha de pedido","Valor en Drive: "+(d.current||"(vacío)"),d.reason||"",
+      d.suggested_value?"Posible corrección: "+d.suggested_value+" · "+d.suggestion_source+" (confirmar en el Excel)":"Comprueba la fecha real del pedido"].filter(Boolean).join(" · ");
+  }
+  function driveReviewUrl(id) {
+    return /^[A-Za-z0-9_-]{10,}$/.test(String(id||""))?"https://drive.google.com/open?id="+encodeURIComponent(id):"";
+  }
+  function appendDriveReviewLink(node,id) {
+    const url=driveReviewUrl(id);if(!url)return;
+    const link=document.createElement("a");link.href=url;link.target="_blank";link.rel="noopener noreferrer";
+    link.textContent="Abrir Excel original";node.append(document.createTextNode(" · "),link);
+  }
   function renderSources() {
     const counts={
       approved:catalog.filter(x=>x.status==="approved").length,
@@ -301,14 +314,19 @@ export function initTracking({client,escapeHtml,canManageSources=()=>false}) {
       const blocked=run?.state==="partial"||run?.state==="error";
       const details=blocked&&Array.isArray(run?.change_summary?.review_details)?run.change_summary.review_details:[];
       const dates=Array.isArray(run?.change_summary?.date_details)?run.change_summary.date_details:[];
-      const detailLines=[...details.map(formatDriveIssue),...dates.map(d=>formatDriveIssue(d))];
+      const validation=blocked&&Array.isArray(run?.change_summary?.validation_details)?run.change_summary.validation_details:[];
+      const detailLines=[...validation.map(formatValidationIssue),...details.map(formatDriveIssue),...dates.map(d=>formatDriveIssue(d))];
+      const remainingValidation=Math.max(0,Number(run?.change_summary?.quarantined_orders||0)-validation.length);
+      const reviewUrl=driveReviewUrl(x.file_id);
       const more=Math.max(0,Number(run?.change_summary?.review_total||0)-details.length);
       const syncDetail=(blocked||detailLines.length)?'<details class="tracking-source-issues" '+(blocked?'open':'')+'><summary>'+
         escapeHtml(blocked?"Incidencia de sincronización":"Cambios de fecha comprobados")+'</summary>'+
         (blocked?'<small>'+escapeHtml(run.message||"Revisión necesaria")+'</small>':'')+
         detailLines.map(line=>'<small>'+escapeHtml(line)+'</small>').join('')+
         (more?'<small>'+more+' diferencias adicionales; utiliza la comparación de esta obra.</small>':'')+
-        (blocked&&!details.length?'<small>Sin detalle disponible en esta ejecución; selecciona la obra y pulsa Comparar con Drive (prueba).</small>':'')+'</details>':'';
+        (remainingValidation?'<small>'+remainingValidation+' pedidos aislados adicionales.</small>':'')+
+         (blocked&&!details.length&&!validation.length?'<small>Sin detalle disponible en esta ejecución; selecciona la obra y pulsa Comparar con Drive (prueba).</small>':'')+
+         (blocked&&reviewUrl?'<small><a target="_blank" rel="noopener noreferrer" href="'+escapeHtml(reviewUrl)+'">Abrir Excel original</a> · Corrige el dato en Drive y vuelve a comparar.</small>':'')+'</details>':'';
       return '<article class="tracking-source-item"><div><strong>'+escapeHtml(folderName(x.file_id))+
         '</strong><small>'+escapeHtml(x.source_title)+' · '+escapeHtml(detail)+escapeHtml(date)+escapeHtml(issue)+'</small>'+syncDetail+'</div>'+
         '<span class="tracking-source-state tracking-source-state-'+escapeHtml(x.status)+'">'+escapeHtml(blocked?"Revisar sincronización":label)+'</span></article>';
@@ -499,6 +517,7 @@ export function initTracking({client,escapeHtml,canManageSources=()=>false}) {
         try {details=await error.context?.json?.();}catch {}
         const label=String(details?.reason||details?.message||"No se ha podido completar la lectura.").slice(0,160);
         result.textContent="Comparación no disponible: "+label+" No se ha modificado ningún pedido.";
+        appendDriveReviewLink(result,selectedSource);
         return;
       }
       if(data?.summary && data?.diff?.counts){
@@ -514,6 +533,13 @@ export function initTracking({client,escapeHtml,canManageSources=()=>false}) {
           " No se ha aplicado ningún cambio.";
         const details=[...(data.diff.review_details||[]),...(data.diff.date_details||[])];
         if(details.length)result.textContent+=" · "+details.map(formatDriveIssue).join(" | ");
+        const validation=data.validation_details||[];
+        if(n.quarantined_orders){
+          result.textContent+=" · "+n.quarantined_orders+" pedido(s) aislados ("+n.quarantined_lines+" materiales). Los totales anteriores excluyen esos pedidos; se conservan los datos previamente importados.";
+          if(validation.length)result.textContent+=" · "+validation.map(formatValidationIssue).join(" | ");
+          if(n.quarantined_orders>validation.length)result.textContent+=" · Hay más incidencias en este libro.";
+          appendDriveReviewLink(result,selectedSource);
+        }
       } else {
         result.textContent=String(data?.message||"La comparación requiere revisión.");
       }

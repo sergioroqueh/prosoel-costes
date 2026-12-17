@@ -52,7 +52,16 @@ function parseWorkbookEntry(bytes,path){
   if(!xml)fail("missing_"+path.replace(/[^a-z0-9]/gi,"_"));
   return parser.parse(strFromU8(xml));
 }
-export function readPedidosXlsx(buffer){
+// Strict date validation for order headers; no date is inferred or written.
+function checkedOrderDate(raw){
+  const date=excelDate(raw);
+  if(!date)return null;
+  const time=Date.parse(date+"T00:00:00Z");
+  if(!Number.isFinite(time)||new Date(time).toISOString().slice(0,10)!==date)return null;
+  const serial=(time-Date.UTC(1899,11,30))/86400000;
+  return serial>=30000&&serial<=80000?date:null;
+}
+export function readPedidosXlsx(buffer,options={}){
   if(buffer.byteLength>12_000_000)fail("file_too_large");
   let files;
   try{files=unzipSync(new Uint8Array(buffer));}catch{fail("invalid_zip");}
@@ -110,13 +119,25 @@ export function readPedidosXlsx(buffer){
     }
   }
   const allRows=[...rowMap.keys()].sort((a,b)=>a-b);
-  const orders=[];let current=null;
+  const orders=[],validation_details=[],seenReferences=new Set();
+  let current=null;
   for(const row of allRows){
     if(row<3)continue;
     const id=read(row,"A");
     if(/^\d{2}\/\d{1,5}(?:\.\d{1,3})?(?:-[A-Za-z0-9]+)?$/.test(id)) {
-      const date=dateOrNull(rowMap.get(row)?.get("B"),strings);
-      if(!date)fail("missing_order_date_"+row);
+      if(seenReferences.has(id))fail("duplicate_order_reference");
+      seenReferences.add(id);
+      const rawDate=read(row,"B");
+      const date=checkedOrderDate(rawDate);
+      if(!date){
+        if(!options.isolateInvalidDates)fail("missing_order_date_"+row);
+        const requested=checkedOrderDate(read(row,"I"));
+        const suggested=requested&&requested.slice(2,4)===id.slice(0,2)?requested:null;
+        validation_details.push({code:rawDate?"invalid_order_date":"missing_order_date",
+          order_reference:id,row,cell:"B"+row,field:"Fecha de pedido",current:rawDate.slice(0,200),
+          suggested_value:suggested,suggestion_source:suggested?"Fecha de solicitud (I"+row+")":null,
+          reason:rawDate?"Fecha no reconocida o fuera del intervalo admitido.":"Falta la fecha de pedido."});
+      }
       current={source_row:row,order_reference:id,order_date:date,
         supplier:read(row,"C"),responsible:read(row,"D"),
         delivery_location:read(row,"E"),drive_finalized:false,
@@ -152,12 +173,17 @@ export function readPedidosXlsx(buffer){
   if(orders.length>20000)fail("too_many_orders");
   const rowCount=orders.reduce((n,o)=>n+o.lines.length,0);
   if(rowCount>120000)fail("too_many_lines");
-  return {orders,summary:{
-    orders:orders.length,lines:rowCount,
-    completed:orders.filter(o=>o.drive_finalized).length,
-    partial:orders.filter(o=>!o.drive_finalized&&o.lines.some(l=>l.drive_line_finalized)).length,
-    noneReceived:orders.filter(o=>o.lines.every(l=>!l.drive_line_finalized)).length,
-    received:orders.reduce((n,o)=>n+o.lines.filter(l=>l.drive_line_finalized).length,0)
+  // Quarantine entire groups after validating all identities and quantities.
+  const accepted=orders.filter(o=>o.order_date!==null);
+  const acceptedLines=accepted.reduce((n,o)=>n+o.lines.length,0);
+  return {orders:accepted,validation_details:validation_details.slice(0,40),
+    quarantined_references:validation_details.map(d=>d.order_reference),summary:{
+    orders:accepted.length,lines:acceptedLines,
+    quarantined_orders:validation_details.length,quarantined_lines:rowCount-acceptedLines,
+    completed:accepted.filter(o=>o.drive_finalized).length,
+    partial:accepted.filter(o=>!o.drive_finalized&&o.lines.some(l=>l.drive_line_finalized)).length,
+    noneReceived:accepted.filter(o=>o.lines.every(l=>!l.drive_line_finalized)).length,
+    received:accepted.reduce((n,o)=>n+o.lines.filter(l=>l.drive_line_finalized).length,0)
   }};
 }
 
@@ -243,9 +269,10 @@ export function compareSource(orders,existingOrders,existingLines,options={}){
     }
     for(const old of oldLines)if(!nowRows.has(Number(old.source_row)))issue(ref,old.source_row,null,"Material ausente",old.reference||old.description,"","Falta una fila de material previamente importada");
   }
-  for(const known of existingOrders)if(!seen.has(known.order_reference)){
+  const quarantined=new Set(options.quarantined_references||[]);
+  for(const known of existingOrders)if(!seen.has(known.order_reference)&&!quarantined.has(known.order_reference)){
     counters.removed_orders++;issue(known.order_reference,known.source_row,"A","Pedido ausente",known.order_reference,"","Pedido eliminado o renumerado; fila anterior");
   }
   if(counters.changed_albarans>20)for(const d of albaranDetails)issue(...d);
-  return {counts:counters,examples,review_details,review_total,date_details,requires_review:review_total>0||counters.row_moved>0||counters.missing_lines>0||counters.changed_reference>0||counters.removed_orders>0||counters.changed_albarans>20};
+  return {counts:counters,examples,review_details,review_total,date_details,requires_review:quarantined.size>0||review_total>0||counters.row_moved>0||counters.missing_lines>0||counters.changed_reference>0||counters.removed_orders>0||counters.changed_albarans>20};
 }
