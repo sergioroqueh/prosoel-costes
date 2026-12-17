@@ -22,7 +22,7 @@ jobs:
           node-version: "22"
       - run: node --test tests/tracking_date_quarantine_20261217.test.mjs tests/tracking_safe_order_dates_20261127.test.mjs tests/tracking_append_last_order_20261111.test.mjs tests/tracking_reconcile_sources_20261112.test.mjs tests/tracking_partial_receipts_20261112.test.mjs tests/tracking_drive_preview.test.mjs
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
