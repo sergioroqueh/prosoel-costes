@@ -166,7 +166,7 @@ async function runOnce(db,slot=0,forceCheck=false,preferredSourceId=null) {
        review_records:parsed.summary.review_records
      }};
    } else {
-     try{snapshot=readPedidosXlsx(bytes);}
+     try{snapshot=readPedidosXlsx(bytes,{isolateInvalidDates:true});}
      catch(e){throw new Error("xlsx_validation_"+String(e?.message||"unknown").slice(0,100));}
    }
    const known=await readPaged((low,high)=>db.from("tracking_orders")
@@ -180,28 +180,30 @@ async function runOnce(db,slot=0,forceCheck=false,preferredSourceId=null) {
        .select("order_id,source_row,reference,description,requested_qty,observations,albaran,drive_line_finalized")
        .in("order_id",ids).order("id").range(low,high)));
    }
-   const diff=compareSource(snapshot.orders,known,existingLines,{priority_from:source.priority_from});
+   const diff=compareSource(snapshot.orders,known,existingLines,{priority_from:source.priority_from,quarantined_references:snapshot.quarantined_references});
    // Los cambios estructurales NO deben bloquear las recepciones verificadas.
    // La RPC comprueba de nuevo en base de datos identidad de pedido y línea
    // (fila, referencia, descripción y cantidad), y sólo acepta verde + SI.
    // Mantiene el conflicto abierto y NO avanza la versión importada del libro.
    async function partialReceipts(reason) {
-     const partial=await db.rpc("tracking_apply_verified_receipts",{
+     const partial=snapshot.orders.length?await db.rpc("tracking_apply_verified_receipts",{
        p_source_id:source.file_id,p_orders:snapshot.orders,p_run_id:runId
-     });
+     }):{data:{},error:null};
      if(partial.error)throw new Error("partial_apply_rejected_"+
        String(partial.error.message||"database").slice(0,120));
      const result=partial.data||{};
      const applied=Number(result.safe_receipts_applied)||0;
-     const message="Revisión estructural pendiente: "+applied+
+     const quarantined=Number(snapshot.summary.quarantined_orders)||0;
+     const message=(quarantined?quarantined+" pedido(s) aislados por fecha inválida o ausente. ":"Revisión estructural pendiente: ")+applied+
        " recepciones seguras aplicadas; verificar las demás diferencias.";
      await complete("partial",message,
-       {...snapshot.summary,partial_reason:reason,partial_applied:applied,review_details:diff.review_details,review_total:diff.review_total,date_details:diff.date_details},
+       {...snapshot.summary,partial_reason:reason,partial_applied:applied,validation_details:snapshot.validation_details||[],review_details:diff.review_details,review_total:diff.review_total,date_details:diff.date_details},
        {...diff.counts,safe_receipts_applied:applied,
          unsafe_matches:Number(result.unmatched_or_conflicting)||0});
      return {state:"needs_review",source:source.source_title,
        safe_receipts_applied:applied,diff:diff.counts};
    }
+   if(snapshot.summary.quarantined_orders>0)return await partialReceipts("order_date_quarantine");
    if(diff.requires_review) {
      return await partialReceipts("snapshot_structural_difference");
    }

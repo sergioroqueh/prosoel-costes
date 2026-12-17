@@ -1,0 +1,34 @@
+name: Tracking date diagnostics (isolated)
+on:
+  push:
+    branches:
+      - fix/tracking-date-diagnostics-20261217
+    paths:
+      - "app/static/**"
+      - "supabase/functions/drive-*/**"
+      - "tests/tracking*"
+      - ".github/workflows/tracking-date-diagnostics.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test tests/tracking_date_quarantine_20261217.test.mjs tests/tracking_safe_order_dates_20261127.test.mjs tests/tracking_append_last_order_20261111.test.mjs tests/tracking_reconcile_sources_20261112.test.mjs tests/tracking_partial_receipts_20261112.test.mjs tests/tracking_drive_preview.test.mjs
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install --no-save --package-lock=false playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/tracking_date_diagnostics_browser_20261217.mjs
